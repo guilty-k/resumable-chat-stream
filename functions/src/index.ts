@@ -1,5 +1,5 @@
 import { setGlobalOptions } from 'firebase-functions/v2';
-import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { getFunctions } from 'firebase-admin/functions';
@@ -9,7 +9,8 @@ import { createApp } from './http/app';
 import { summarizeChat as runSummary, summaryTaskId, type SummaryTask } from './jobs/summary';
 import { handleTurnFinished } from './jobs/turn-finished';
 import { llm } from './llm';
-import type { TurnDoc } from './types';
+import { OUTBOX_PATH } from './core/refs';
+import type { FinishedOutboxDoc } from './types';
 
 setGlobalOptions({ region: 'us-central1', maxInstances: 10 });
 
@@ -18,17 +19,19 @@ export const api = onRequest({ timeoutSeconds: 300, memory: '512MiB', concurrenc
 
 /**
  * 턴이 끝나면(완료·실패) 응답과 분리된 뒷일을 한다: 사용량 집계, 요약 작업 넣기.
- * 2세대 Firestore 트리거는 Eventarc를 거쳐 오고 최소 한 번 전달이다.
- * retry를 켜서 일시 오류로 실패한 이벤트를 다시 받는다. 처리기는 다시 실행돼도 결과가 같다(jobs/turn-finished.ts).
+ *
+ * 턴 문서의 수정이 아니라 완료 기록(outbox/finished)의 생성에 반응한다. 턴 문서는 임대 연장으로도
+ * 계속 고쳐지므로, 거기에 걸면 할 일이 없는 실행이 턴마다 여러 번 생긴다.
+ * 2세대 Firestore 트리거는 Eventarc를 거쳐 오고 최소 한 번 전달이다. retry를 켜서 일시 오류로
+ * 실패한 이벤트를 다시 받는다. 처리기는 다시 실행돼도 결과가 같다(jobs/turn-finished.ts).
  */
-export const onTurnFinished = onDocumentUpdated({ document: 'chats/{chatId}/turns/{turnId}', retry: true }, async (event) => {
+export const onTurnFinished = onDocumentCreated({ document: OUTBOX_PATH, retry: true }, async (event) => {
   db(); // Admin SDK 초기화(getFunctions가 기본 앱을 쓴다)
   await handleTurnFinished(
     {
       chatId: event.params.chatId,
       turnId: event.params.turnId,
-      before: event.data?.before.data() as TurnDoc | undefined,
-      after: event.data?.after.data() as TurnDoc | undefined,
+      outbox: event.data?.data() as FinishedOutboxDoc | undefined,
       eventId: event.id,
       eventTime: event.time,
     },

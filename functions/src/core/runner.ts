@@ -11,7 +11,7 @@ import type { CharacterDoc, ChatDoc, SeriesDoc, StreamEvent, SummaryDoc, TurnDoc
 import { EventWriter } from './event-writer';
 import { startLease } from './lease';
 import { chatRef, summaryRef, turnRef } from './refs';
-import { writeFailureState } from './turn-state';
+import { writeFailureState, writeFinishedOutbox } from './turn-state';
 
 export interface RunParams {
   uid: string;
@@ -178,8 +178,9 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
 
     // 닫기 전에 임대 연장을 멈춘다. 연장과 종료가 같은 문서를 두고 서로 기다리는 일을 막는다(lease.ts).
     await lease.stop();
-    await writer.finish('turn.end', { finishReason, usage }, (tx, { chatData }) => {
+    await writer.finish('turn.end', { finishReason, usage }, (tx, { chatData, turnData }) => {
       const order = chatData.turnCount + 1;
+      writeFinishedOutbox(tx, { turn, uid: turnData.uid, usageDay: turnData.usageDay, status: 'completed', order, usage });
       tx.update(turn, { status: 'completed', order, replyText, finishReason, usage, metrics: metrics(), completedAt: FieldValue.serverTimestamp() });
       tx.update(chat, { turnCount: order, activeTurnId: chatData.activeTurnId === p.turnId ? null : chatData.activeTurnId });
     });

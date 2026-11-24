@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../../src/config';
-import { chatDoc, dev, key, newChat, newUser, send, sleep, summaryCalls, summaryDoc, turnDoc, usageOf, waitFor } from './helpers';
+import { chatDoc, dev, key, newChat, newUser, outboxCount, outboxDoc, send, sleep, summaryCalls, summaryDoc, turnDoc, usageOf, waitFor } from './helpers';
 
 beforeAll(() => dev.seedCatalog(dev.db()));
 
@@ -16,11 +16,28 @@ describe('응답과 분리된 뒷일', () => {
       return u?.outputTokens ? u : undefined;
     });
     expect(usage).toMatchObject({ turns: 1, inputTokens: result.usage!.inputTokens, outputTokens: result.usage!.outputTokens });
-    expect((await turnDoc(chatId, turnId))!.usageAppliedAt).toBeDefined();
+    expect(await outboxDoc(chatId, turnId)).toMatchObject({ status: 'completed', order: 1, usage: result.usage });
+    expect((await outboxDoc(chatId, turnId))!.usageAppliedAt).toBeDefined();
 
     // 트리거가 같은 이벤트를 한 번 더 전달한 상황.
     expect(await dev.applyTurnUsage(chatId, turnId)).toBe('skipped');
     expect(await usageOf(user.uid)).toEqual(usage);
+  });
+
+  it('임대 연장으로 턴 문서가 여러 번 고쳐져도 뒷일은 한 번만 시작된다', async () => {
+    const user = await newUser();
+    const chatId = await newChat(user);
+    const turnId = key();
+    // 조각 지연을 늘려 턴이 임대 연장 주기보다 길게 돌게 한다(연장이 서너 번 일어난다).
+    const result = await send(user, chatId, '천천히 말해 줘 [[fake:delay=60]]', { turnId });
+    expect(result.error).toBeNull();
+    expect((await turnDoc(chatId, turnId))!.metrics!.durationMs).toBeGreaterThan(config.leaseRenewMs * 3);
+
+    await waitFor(async () => (await outboxDoc(chatId, turnId))?.usageAppliedAt);
+    expect(await outboxCount(chatId, turnId)).toBe(1);
+    expect(await usageOf(user.uid)).toMatchObject({ turns: 1, inputTokens: result.usage!.inputTokens, outputTokens: result.usage!.outputTokens });
+    // 뒷일은 턴 문서를 건드리지 않는다.
+    expect(await turnDoc(chatId, turnId)).not.toHaveProperty('usageAppliedAt');
   });
 
   it('실패한 턴도 쓴 만큼은 집계한다', async () => {
@@ -28,7 +45,8 @@ describe('응답과 분리된 뒷일', () => {
     const chatId = await newChat(user);
     const turnId = key();
     await send(user, chatId, '안녕 [[fake:fail_mid=3]]', { turnId });
-    await waitFor(async () => (await turnDoc(chatId, turnId))?.usageAppliedAt);
+    await waitFor(async () => (await outboxDoc(chatId, turnId))?.usageAppliedAt);
+    expect(await outboxDoc(chatId, turnId)).toMatchObject({ status: 'failed', order: null });
     expect(await usageOf(user.uid)).toMatchObject({ turns: 0 });
   });
 
@@ -53,16 +71,19 @@ describe('응답과 분리된 뒷일', () => {
   });
 
   describe('트리거가 중간에 실패한 뒤 다시 실행될 때', () => {
-    /** 트리거를 거치지 않고 끝난 턴 문서를 직접 만든다(set은 수정 이벤트가 아니라서 실제 트리거가 돌지 않는다). */
+    /** 완료 기록을 가진 채 뒷일이 아직 돌지 않은 턴. 트리거가 반응하지 않는 다른 문서 ID로 기록을 읽어 와 처리기를 직접 부른다. */
     async function finishedTurn(order: number) {
       const db = dev.db();
       const uid = `retry-${key()}`;
       const chat = db.collection('chats').doc();
       const turnId = key();
       await chat.set({ uid, characterId: 'seoyul', seriesId: dev.SERIES_ID, premiumOnly: false, activeTurnId: null, turnCount: order });
-      const after = { uid, chatId: chat.id, status: 'completed', attempt: 1, usageDay: '20261125', plan: 'free', order, usage: { inputTokens: 100, outputTokens: 20 } };
-      await chat.collection('turns').doc(turnId).set(after);
-      const event = { chatId: chat.id, turnId, before: { ...after, status: 'streaming' }, after, eventId: key(), eventTime: new Date().toISOString() } as never;
+      const turn = chat.collection('turns').doc(turnId);
+      await turn.set({ uid, chatId: chat.id, status: 'completed', attempt: 1, usageDay: '20261125', plan: 'free', order });
+      const outbox = { uid, status: 'completed', order, usage: { inputTokens: 100, outputTokens: 20 }, usageDay: '20261125' };
+      // 실제 트리거도 이 생성에 반응해 같은 처리기를 돌린다. 아래 테스트는 그와 겹쳐도 결과가 같아야 통과한다.
+      await turn.collection('outbox').doc('finished').set(outbox);
+      const event = { chatId: chat.id, turnId, outbox, eventId: key(), eventTime: new Date().toISOString() } as never;
       return { uid, chatId: chat.id, turnId, event };
     }
 
@@ -87,17 +108,14 @@ describe('응답과 분리된 뒷일', () => {
     });
 
     it('너무 오래된 이벤트는 처리하지 않고 버린다', async () => {
-      const t = await finishedTurn(1);
-      const result = await dev.handleTurnFinished(t.event, { enqueueSummary: async () => 'enqueued', now: () => Date.now() + dev.MAX_EVENT_AGE_MS + 1000 });
+      const event = { chatId: 'none', turnId: key(), outbox: { uid: 'u', status: 'completed', order: 1, usage: { inputTokens: 1, outputTokens: 1 }, usageDay: '20261125' }, eventId: key(), eventTime: new Date().toISOString() } as never;
+      const result = await dev.handleTurnFinished(event, { enqueueSummary: async () => 'enqueued', now: () => Date.now() + dev.MAX_EVENT_AGE_MS + 1000 });
       expect(result).toBe('dropped');
-      expect(await usageOf(t.uid)).toBeUndefined();
     });
 
-    it('턴이 끝난 변경이 아니면 무시한다', async () => {
-      const t = await finishedTurn(1);
-      const notFinished = { ...(t.event as object), before: (t.event as { after: unknown }).after } as never; // 이미 끝난 턴의 다른 수정
-      expect(await dev.handleTurnFinished(notFinished, { enqueueSummary: async () => 'enqueued' })).toBe('ignored');
-      expect(await usageOf(t.uid)).toBeUndefined();
+    it('완료 기록이 없는 이벤트는 무시한다', async () => {
+      const event = { chatId: 'none', turnId: key(), outbox: undefined, eventId: key(), eventTime: new Date().toISOString() };
+      expect(await dev.handleTurnFinished(event, { enqueueSummary: async () => 'enqueued' })).toBe('ignored');
     });
   });
 
