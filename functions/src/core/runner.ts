@@ -1,10 +1,11 @@
 import { FieldValue } from 'firebase-admin/firestore';
-import { config } from '../config';
+import { config, type Plan } from '../config';
 import { FencedError, SimulatedCrash } from '../errors';
 import { db } from '../firebase';
 import { buildSystemPrompt } from '../llm/prompt';
 import { LlmError, type LlmFinishReason, type LlmMessage, type LlmProvider } from '../llm/types';
 import { logEvent } from '../obs/log';
+import { buildTurnLog, type TurnLog } from '../obs/turn-log';
 import { executeTool, TOOL_DECLARATIONS, type CatalogRepo } from '../tools';
 import type { CharacterDoc, ChatDoc, SeriesDoc, StreamEvent, TurnDoc, TurnErrorCode, TurnMetrics, Usage } from '../types';
 import { EventWriter } from './event-writer';
@@ -20,6 +21,7 @@ export interface RunParams {
   startSeq: number;
   runId: string;
   userText: string;
+  plan: Plan;
   /** 저장된 이벤트를 연결된 클라이언트로 넘긴다. 연결이 끊겨 있어도 불린다. */
   deliver: (e: StreamEvent) => void;
 }
@@ -88,21 +90,25 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
     ...counters,
     eventCount: writer.eventCount,
   });
-  const logFinished = (status: string, extra: Record<string, unknown> = {}) =>
-    logEvent('turn_finished', {
+  const logFinished = (status: TurnLog['status'], extra: { finishReason?: string; errorCode?: string; upstreamStatus?: number; errorMessage?: string } = {}) => {
+    const log = buildTurnLog({
+      uid: p.uid,
       chatId: p.chatId,
       turnId: p.turnId,
       attempt: p.attempt,
       status,
+      plan: p.plan,
       provider: deps.llm.name,
       model: deps.llm.model,
       promptVersion: config.promptVersion,
-      ...usage,
-      ...metrics(),
+      usage,
+      metrics: metrics(),
       userChars: p.userText.length,
       replyChars: replyText.length,
       ...extra,
     });
+    logEvent('turn_finished', { ...log }, status === 'failed' ? 'warn' : 'info');
+  };
 
   try {
     if (p.attempt === 1) writer.push('turn.start', { chatId: p.chatId, turnId: p.turnId });

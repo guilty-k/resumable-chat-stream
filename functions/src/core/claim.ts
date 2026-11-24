@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { FieldValue, Timestamp, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
-import { config } from '../config';
+import { config, type Plan } from '../config';
 import { db } from '../firebase';
 import type { ChatDoc, EntitlementDoc, TurnDoc, UsageDailyDoc } from '../types';
 import { checkQuota, resolvePlan, secondsUntilNextUtcDay, utcDay } from './quota';
@@ -13,7 +13,7 @@ import { writeFailure } from './turn-state';
  */
 export type ClaimResult =
   /** 이 요청이 생성한다(새 턴이거나, 임대가 만료된 턴을 넘겨받음). */
-  | { kind: 'run'; attempt: number; startSeq: number; runId: string; userText: string }
+  | { kind: 'run'; attempt: number; startSeq: number; runId: string; userText: string; plan: Plan }
   /** 다른 요청이 생성 중이거나 이미 끝났다. 저장된 이벤트를 따라간다. */
   | { kind: 'tail' }
   | { kind: 'reject'; status: number; code: string; message: string; retryAfterSec?: number };
@@ -46,7 +46,7 @@ async function resolveExisting(
     leaseOwner: runId,
     leaseExpiresAt: Timestamp.fromMillis(now.getTime() + config.leaseTtlMs),
   });
-  return { kind: 'run', attempt: turnData.attempt + 1, startSeq: lastSeq + 1, runId, userText: turnData.userText };
+  return { kind: 'run', attempt: turnData.attempt + 1, startSeq: lastSeq + 1, runId, userText: turnData.userText, plan: turnData.plan };
 }
 
 /** POST /turns. 새 턴이면 권한·상한을 검사하고 만든다. 있는 턴이면 붙는다. */
@@ -132,7 +132,7 @@ export function claimTurn(p: { uid: string; chatId: string; turnId: string; text
     tx.update(chat, { activeTurnId: p.turnId });
     // 횟수는 여기서 한 번만 올린다. 같은 키의 재요청은 이 분기로 오지 않는다.
     tx.set(usage, { uid: p.uid, day, turns: FieldValue.increment(1) }, { merge: true });
-    return { kind: 'run', attempt: 1, startSeq: 1, runId, userText: p.text };
+    return { kind: 'run', attempt: 1, startSeq: 1, runId, userText: p.text, plan };
   });
 }
 
