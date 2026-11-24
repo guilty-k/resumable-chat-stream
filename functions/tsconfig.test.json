@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": "..", "noEmit": true, "resolveJsonModule": true, "noUnusedLocals": false },
-  "include": ["src", "test", "vitest.config.ts", "../client/*.d.mts"]
+  "include": ["src", "test", "vitest.config.mts", "../client/*.d.mts"]
 }
