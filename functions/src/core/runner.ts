@@ -7,10 +7,10 @@ import { LlmError, type LlmFinishReason, type LlmMessage, type LlmProvider } fro
 import { logEvent } from '../obs/log';
 import { buildTurnLog, type TurnLog } from '../obs/turn-log';
 import { executeTool, TOOL_DECLARATIONS, type CatalogRepo } from '../tools';
-import type { CharacterDoc, ChatDoc, SeriesDoc, StreamEvent, TurnDoc, TurnErrorCode, TurnMetrics, Usage } from '../types';
+import type { CharacterDoc, ChatDoc, SeriesDoc, StreamEvent, SummaryDoc, TurnDoc, TurnErrorCode, TurnMetrics, Usage } from '../types';
 import { EventWriter } from './event-writer';
 import { startLease } from './lease';
-import { chatRef, turnRef } from './refs';
+import { chatRef, summaryRef, turnRef } from './refs';
 import { writeFailureState } from './turn-state';
 
 export interface RunParams {
@@ -36,9 +36,10 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function loadContext(chatId: string): Promise<{ chat: ChatDoc; system: string; history: LlmMessage[] }> {
   const chatSnap = await chatRef(chatId).get();
   const chat = chatSnap.data() as ChatDoc;
-  const [characterSnap, seriesSnap, turnsSnap] = await Promise.all([
+  const [characterSnap, seriesSnap, summarySnap, turnsSnap] = await Promise.all([
     db().doc(`characters/${chat.characterId}`).get(),
     db().doc(`series/${chat.seriesId}`).get(),
+    summaryRef(chatId).get(),
     // 완료된 턴에만 order가 있으므로 실패·진행 중인 턴은 걸러진다.
     chatRef(chatId).collection('turns').orderBy('order', 'desc').limit(config.historyTurns).get(),
   ]);
@@ -50,7 +51,7 @@ async function loadContext(chatId: string): Promise<{ chat: ChatDoc; system: str
   const system = buildSystemPrompt({
     character: characterSnap.data() as CharacterDoc,
     series: seriesSnap.data() as SeriesDoc,
-    summary: chat.summary?.text,
+    summary: (summarySnap.data() as SummaryDoc | undefined)?.text,
   });
   return { chat, system, history };
 }
