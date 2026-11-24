@@ -6,10 +6,9 @@ import { getFunctions } from 'firebase-admin/functions';
 import { isAlreadyExists } from './errors';
 import { db } from './firebase';
 import { createApp } from './http/app';
-import { summarizeChat as runSummary, summaryTaskFor, summaryTaskId, type SummaryTask } from './jobs/summary';
-import { applyTurnUsage } from './jobs/usage';
+import { summarizeChat as runSummary, summaryTaskId, type SummaryTask } from './jobs/summary';
+import { handleTurnFinished } from './jobs/turn-finished';
 import { llm } from './llm';
-import { logEvent } from './obs/log';
 import type { TurnDoc } from './types';
 
 setGlobalOptions({ region: 'us-central1', maxInstances: 10 });
@@ -19,28 +18,33 @@ export const api = onRequest({ timeoutSeconds: 300, memory: '512MiB', concurrenc
 
 /**
  * 턴이 끝나면(완료·실패) 응답과 분리된 뒷일을 한다: 사용량 집계, 요약 작업 넣기.
- * 2세대 Firestore 트리거는 Eventarc를 거쳐 오고 최소 한 번 전달이다. 두 작업 모두 다시 실행돼도 결과가 같다.
+ * 2세대 Firestore 트리거는 Eventarc를 거쳐 오고 최소 한 번 전달이다.
+ * retry를 켜서 일시 오류로 실패한 이벤트를 다시 받는다. 처리기는 다시 실행돼도 결과가 같다(jobs/turn-finished.ts).
  */
-export const onTurnFinished = onDocumentUpdated('chats/{chatId}/turns/{turnId}', async (event) => {
-  const before = event.data?.before.data() as TurnDoc | undefined;
-  const after = event.data?.after.data() as TurnDoc | undefined;
-  if (!before || !after || before.status !== 'streaming' || after.status === 'streaming') return;
-  const { chatId, turnId } = event.params;
+export const onTurnFinished = onDocumentUpdated({ document: 'chats/{chatId}/turns/{turnId}', retry: true }, async (event) => {
   db(); // Admin SDK 초기화(getFunctions가 기본 앱을 쓴다)
+  await handleTurnFinished(
+    {
+      chatId: event.params.chatId,
+      turnId: event.params.turnId,
+      before: event.data?.before.data() as TurnDoc | undefined,
+      after: event.data?.after.data() as TurnDoc | undefined,
+      eventId: event.id,
+      eventTime: event.time,
+    },
+    { enqueueSummary },
+  );
+});
 
-  const applied = await applyTurnUsage(chatId, turnId);
-  logEvent('usage_applied', { chatId, turnId, result: applied, eventId: event.id });
-
-  const task = after.status === 'completed' ? summaryTaskFor(chatId, after.order) : null;
-  if (!task) return;
+async function enqueueSummary(task: SummaryTask): Promise<'enqueued' | 'duplicate'> {
   try {
     await getFunctions().taskQueue('summarizeChat').enqueue(task, { id: summaryTaskId(task), dispatchDeadlineSeconds: 120 });
-    logEvent('summary_enqueued', { ...task });
+    return 'enqueued';
   } catch (e) {
-    if (!isAlreadyExists(e) && (e as { code?: string }).code !== 'functions/task-already-exists') throw e;
-    logEvent('summary_enqueue_duplicate', { ...task });
+    if (isAlreadyExists(e) || (e as { code?: string }).code === 'functions/task-already-exists') return 'duplicate';
+    throw e;
   }
-});
+}
 
 /** 대화 요약. LLM을 부르므로 재시도 간격과 동시 실행 수를 큐에서 조절한다. */
 export const summarizeChat = onTaskDispatched<SummaryTask>(
