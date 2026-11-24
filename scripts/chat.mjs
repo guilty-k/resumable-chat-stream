@@ -54,6 +54,10 @@ for await (const line of rl) {
         onEvent: (ev) => {
           if (ev.type === 'text.delta') process.stdout.write(ev.data.text);
           else if (ev.type === 'tool.call') process.stdout.write('(기억을 떠올리는 중…) ');
+          else if (ev.type === 'ui') {
+            // 터미널에는 렌더러가 없으므로 카드의 데이터만 한 줄로 보여 준다.
+            for (const m of ev.data.a2ui) process.stdout.write(`\n  ┌ 카드: ${m.createSurface?.dataModel?.seriesTitle} · ${m.createSurface?.dataModel?.label} [이어 보기]\n`);
+          }
           else if (ev.type === 'turn.reset') process.stdout.write(`\n(서버가 처음부터 다시 만듭니다)\n${name}> `);
         },
         dropWhen: (ev) => {

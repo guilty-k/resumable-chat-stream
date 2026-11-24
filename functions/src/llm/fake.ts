@@ -66,6 +66,7 @@ function pendingToolResponses(messages: LlmMessage[]): ToolResponse[] {
 
 /** 사용자 메시지에서 부를 도구를 고른다. 실제 모델의 판단을 흉내 낸 규칙이다. */
 export function pickToolCall(userText: string): { name: string; args: Record<string, unknown> } | null {
+  if (/다음 화|다음 회|이어서 볼|뭐 볼까/.test(userText)) return { name: 'suggest_next_episode', args: {} };
   const episode = /(\d+)\s*화/.exec(userText);
   if (episode) return { name: 'get_episode_summary', args: { episode: Number(episode[1]) } };
   if (/어디까지|진도|몇 화까지/.test(userText)) return { name: 'get_watch_progress', args: {} };
@@ -99,6 +100,9 @@ export function composeReply(userText: string, tools: ToolResponse[]): string {
       return `${String(r.episode)}화, "${String(r.title)}" 말이지? ${String(r.summary)} 그날 일은 아직도 생생해. 너는 그 장면 어땠어?`;
     case 'get_watch_progress':
       return `너 지금 ${String(r.lastWatchedEpisode)}화까지 봤네. 전부 ${String(r.totalEpisodes)}화니까 아직 갈 길이 남았어. 다음 화에서 내가 좀 고생하는데, 그건 직접 봐.`;
+    case 'suggest_next_episode':
+      if (r.finished) return `너 벌써 ${String(r.totalEpisodes)}화까지 다 봤잖아. 이제 더 볼 건 없고, 대신 나랑 뒷얘기나 하자.`;
+      return `다음은 ${String(r.nextEpisode)}화야. 무슨 일이 생기는지는 말 안 할 거야. 아래 카드 눌러서 바로 이어 봐.`;
     case 'get_series_info':
       return `우리 얘기는 "${String(r.title)}"라는 ${String(r.genre)} 드라마야. ${String(r.logline)} 전부 ${String(r.totalEpisodes)}화고, 내가 꽤 많이 나와.`;
     default:

@@ -7,6 +7,7 @@ import { LlmError, type LlmFinishReason, type LlmMessage, type LlmProvider } fro
 import { logEvent } from '../obs/log';
 import { buildTurnLog, type TurnLog } from '../obs/turn-log';
 import { executeTool, TOOL_DECLARATIONS, type CatalogRepo } from '../tools';
+import { buildNextEpisodeCard } from '../ui/next-episode-card';
 import type { CharacterDoc, ChatDoc, SeriesDoc, StreamEvent, SummaryDoc, TurnDoc, TurnErrorCode, TurnMetrics, Usage } from '../types';
 import { EventWriter } from './event-writer';
 import { startLease } from './lease';
@@ -173,6 +174,7 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
         writer.push('tool.call', { callId, name: call.name });
         const outcome = await executeTool({ uid: p.uid, seriesId: ctx.chat.seriesId, repo: deps.repo }, call);
         writer.push('tool.result', { callId, name: call.name, ok: outcome.ok });
+        if (outcome.card) writer.push('ui', { a2ui: buildNextEpisodeCard({ ...outcome.card, turnId: p.turnId, attempt: p.attempt }) });
         responses.push({ functionResponse: { name: call.name, response: outcome.response } });
         counters.toolCalls++;
       }

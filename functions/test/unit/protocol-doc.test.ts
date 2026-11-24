@@ -20,7 +20,7 @@ describe('프로토콜 문서', () => {
 
   it('문서의 이벤트 종류 표와 스키마가 같은 종류를 다룬다', () => {
     const table = doc.slice(doc.indexOf('### 4.2'), doc.indexOf('## 5.'));
-    const documented = [...table.matchAll(/^\| `([a-z.]+)` \|/gm)].map((m) => m[1]).filter((t) => t !== 'ui'); // ui는 예약만 해 둔 종류
+    const documented = [...table.matchAll(/^\| `([a-z.]+)` \|/gm)].map((m) => m[1]);
     const inSchema = Object.values(schema.definitions as Record<string, { properties?: { type?: { const?: string } } }>)
       .map((d) => d.properties?.type?.const)
       .filter((t): t is string => Boolean(t));

@@ -184,6 +184,40 @@ describe('도구 호출과 스포일러 차단', () => {
   });
 });
 
+describe('화면 구성 요소(ui 이벤트)', () => {
+  it('다음에 볼 회차를 물으면 답과 함께 이어 보기 카드가 온다. 그 회차의 제목과 내용은 어디에도 없다', async () => {
+    const user = await newUser({ watched: 3 });
+    const chatId = await newChat(user);
+    const turnId = key();
+    const result = await send(user, chatId, '다음 화는 뭐야?', { turnId });
+
+    expect(result.error).toBeNull();
+    expectWellFormed(result.events);
+    expect(typesOf(result.events)).toEqual(expect.arrayContaining(['tool.call', 'tool.result', 'ui']));
+    expect(result.ui).toHaveLength(1);
+    expect(result.ui[0]).toMatchObject({
+      version: '1.0',
+      createSurface: { surfaceId: `next-episode-${turnId}-1`, dataModel: { seriesTitle: dev.SERIES.title, label: '4화 · 전체 12화' } },
+    });
+    expect(result.text).toContain('4화');
+    const wire = JSON.stringify(result.events);
+    expect(wire).not.toContain(dev.EPISODES[3].title);
+    expect(wire).not.toContain(dev.EPISODES[3].summary);
+
+    // 이어받아도 같은 카드가 온다.
+    expect(await collect(await resume(user, chatId, turnId, 0))).toEqual(result.events);
+  });
+
+  it('끝까지 본 사용자에게는 카드가 오지 않는다', async () => {
+    const user = await newUser({ watched: 12 });
+    const chatId = await newChat(user);
+    const result = await send(user, chatId, '다음 화는 뭐야?');
+    expect(result.ui).toEqual([]);
+    expect(typesOf(result.events)).not.toContain('ui');
+    expect(result.text).toContain('다 봤');
+  });
+});
+
 describe('클라이언트 규칙으로 다시 읽기', () => {
   it('저장된 이벤트를 처음부터 적용하면 같은 답이 된다', async () => {
     const user = await newUser();

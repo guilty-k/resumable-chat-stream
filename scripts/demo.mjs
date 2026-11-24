@@ -124,6 +124,17 @@ console.log('\n6. 안 본 회차를 물을 때(3화까지 시청)');
   record('스포일러 차단', '안 본 회차 내용은 스트림 어디에도 없음', !unseen.error && !wire.includes(dev.EPISODES[6].summary) && !wire.includes(dev.EPISODES[6].title), `답: "${unseen.text.slice(0, 34)}…"`);
 }
 
+// ── 6-2. 화면 구성 요소 ───────────────────────────────────────
+console.log('\n6-2. 다음에 볼 회차를 물을 때');
+{
+  const u = await newUser({ watched: 3 });
+  const r = await send(u, '다음 화는 뭐야?');
+  const surface = r.ui[0]?.createSurface;
+  const wire = JSON.stringify(r.events);
+  record('화면 구성 요소', '답과 함께 이어 보기 카드(A2UI)가 옴', !r.error && r.ui.length === 1 && surface?.dataModel?.label === '4화 · 전체 12화', `카드: ${surface?.dataModel?.seriesTitle} · ${surface?.dataModel?.label}`);
+  record('화면 구성 요소', '카드와 답에 그 회차의 제목·내용이 없음', !wire.includes(dev.EPISODES[3].title) && !wire.includes(dev.EPISODES[3].summary), `구성 요소 ${surface?.components?.length}개`);
+}
+
 // ── 7. 상한 ───────────────────────────────────────────────────
 console.log('\n7. 무료 사용자의 하루 상한');
 {
