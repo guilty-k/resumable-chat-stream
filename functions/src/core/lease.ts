@@ -26,21 +26,32 @@ export function leaseExpired(turn: { leaseRenewedAt?: Timestamp | null }, nowMs:
  * 연장이 끊기면(인스턴스가 죽으면) 임대가 만료되고, 다시 붙는 요청이 생성을 넘겨받는다.
  * 연장하려는데 소유자가 바뀌어 있으면 onLost를 불러 생성을 멈춘다.
  *
- * stop()은 진행 중인 연장이 끝날 때까지 기다린다. 턴을 닫는 트랜잭션도 턴 문서를 읽고 쓰기 때문에,
+ * confirm(): 지금 내가 소유자인지 확인하면서 임대를 새로 건다. 소유자가 아니면 FencedError.
+ * 생성 실행은 LLM을 부르기 전에 이것을 기다린다. 턴이 커밋된 때와 선점한 요청이 일을 시작하는 때 사이가
+ * 벌어지면(커밋 응답이 늦게 오거나 프로세스가 밀림) 시작하는 순간 임대가 이미 낡아 있기 때문이다.
+ * 확인하고 시작하면, 아직 소유자인 경우 임대가 그 순간부터 새로 돌고, 이미 넘겨받힌 경우 LLM을 부르지 않고 물러난다.
+ *
+ * stop(): 진행 중인 연장이 끝날 때까지 기다린다. 턴을 닫는 트랜잭션도 턴 문서를 읽고 쓰기 때문에,
  * 연장이 도는 채로 닫으려 하면 두 트랜잭션이 서로의 잠금을 기다리다 한쪽이 시간 초과로 실패한다.
  * 그래서 닫기 전에 반드시 stop()을 기다린다.
  */
-export function startLease(p: { turn: DocumentReference; runId: string; onLost: (e: FencedError) => void }): { stop(): Promise<void> } {
+export function startLease(p: { turn: DocumentReference; runId: string; onLost: (e: FencedError) => void }): {
+  confirm(): Promise<void>;
+  stop(): Promise<void>;
+} {
   let stopped = false;
   let inFlight: Promise<void> | null = null;
 
+  const renewOnce = () =>
+    db().runTransaction(async (tx) => {
+      const snap = await tx.get(p.turn);
+      if (snap.get('leaseOwner') !== p.runId || snap.get('status') !== 'streaming') throw new FencedError('임대 연장 시점에 소유자가 아님');
+      tx.update(p.turn, { leaseRenewedAt: FieldValue.serverTimestamp() });
+    });
+
   const renew = async (): Promise<void> => {
     try {
-      await db().runTransaction(async (tx) => {
-        const snap = await tx.get(p.turn);
-        if (snap.get('leaseOwner') !== p.runId || snap.get('status') !== 'streaming') throw new FencedError('임대 연장 시점에 소유자가 아님');
-        tx.update(p.turn, { leaseRenewedAt: FieldValue.serverTimestamp() });
-      });
+      await renewOnce();
     } catch (e) {
       if (stopped) return;
       if (e instanceof FencedError) p.onLost(e);
@@ -56,6 +67,18 @@ export function startLease(p: { turn: DocumentReference; runId: string; onLost: 
   }, config.leaseRenewMs);
 
   return {
+    async confirm() {
+      // 주기 연장과 겹치지 않게 그 자리(inFlight)를 쓴다.
+      await inFlight;
+      const attempt = renewOnce();
+      inFlight = attempt.then(
+        () => undefined,
+        () => undefined,
+      ).finally(() => {
+        inFlight = null;
+      });
+      await attempt;
+    },
     async stop() {
       stopped = true;
       clearInterval(timer);

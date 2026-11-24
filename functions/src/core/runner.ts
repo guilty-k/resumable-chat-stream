@@ -112,10 +112,13 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
   };
 
   try {
+    // LLM을 부르기 전에 지금도 내가 소유자인지 확인하고 임대를 새로 건다(lease.ts의 confirm 설명).
+    // 이미 넘겨받혔으면 여기서 FencedError가 나고, 아무것도 쓰거나 부르지 않은 채 물러난다.
+    const [ctx] = await Promise.all([loadContext(p.chatId), lease.confirm()]);
+
     if (p.attempt === 1) writer.push('turn.start', { chatId: p.chatId, turnId: p.turnId });
     else writer.push('turn.reset', { reason: 'lease_expired' });
 
-    const ctx = await loadContext(p.chatId);
     const messages: LlmMessage[] = [...ctx.history, { role: 'user', parts: [{ text: p.userText }] }];
 
     for (let round = 0; ; round++) {
