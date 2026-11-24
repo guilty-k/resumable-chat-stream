@@ -175,6 +175,8 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
       messages.push({ role: 'user', parts: responses });
     }
 
+    // 닫기 전에 임대 연장을 멈춘다. 연장과 종료가 같은 문서를 두고 서로 기다리는 일을 막는다(lease.ts).
+    await lease.stop();
     await writer.finish('turn.end', { finishReason, usage }, (tx, { chatData }) => {
       const order = chatData.turnCount + 1;
       tx.update(turn, { status: 'completed', order, replyText, finishReason, usage, metrics: metrics(), completedAt: FieldValue.serverTimestamp() });
@@ -182,7 +184,7 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
     });
     logFinished('completed', { finishReason });
   } catch (e) {
-    lease.stop();
+    await lease.stop();
     if (e instanceof SimulatedCrash) {
       writer.abandon();
       throw e;
@@ -212,6 +214,6 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
     }
     logFinished('failed', { errorCode: code, upstreamStatus: e instanceof LlmError ? e.status : undefined, errorMessage: String(e) });
   } finally {
-    lease.stop();
+    await lease.stop();
   }
 }
