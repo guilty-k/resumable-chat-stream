@@ -40,7 +40,7 @@ POST /v1/chats/{chatId}/turns
 Content-Type: application/json
 Idempotency-Key: <턴 ID>
 
-{ "text": "오늘 편의점은 어땠어?" }
+{ "text": "오늘 하늘은 어땠어?" }
 ```
 
 - `Idempotency-Key`는 필수다. 형식은 `[A-Za-z0-9_-]{8,64}`. 메시지마다 클라이언트가 새로 만든다(UUID 권장).

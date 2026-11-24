@@ -26,6 +26,7 @@ build/
 
 # Firebase 에뮬레이터
 .firebase/
+.emulators-cache/
 firebase-debug.log
 firestore-debug.log
 ui-debug.log

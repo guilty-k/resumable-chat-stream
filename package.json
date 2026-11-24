@@ -1,0 +1,18 @@
+{
+  "name": "resumable-chat-stream",
+  "private": true,
+  "description": "끊겨도 이어받는 캐릭터 채팅 스트리밍 API",
+  "scripts": {
+    "build": "npm --prefix functions run build",
+    "test": "npm --prefix functions run test:unit && npm run test:integration",
+    "test:unit": "npm --prefix functions run test:unit",
+    "test:integration": "npm run build && FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:exec --only functions,firestore,auth,tasks,eventarc \"npm --prefix functions run test:integration\"",
+    "emu": "npm run build && FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:start --only functions,firestore,auth,tasks,eventarc",
+    "demo": "npm run build && FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:exec --only functions,firestore,auth,tasks,eventarc \"node scripts/demo.mjs\"",
+    "chat": "node scripts/chat.mjs",
+    "smoke": "npm run build && FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:exec --only functions,firestore,auth,tasks,eventarc \"node scripts/smoke.mjs\""
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.37.0"
+  }
+}
