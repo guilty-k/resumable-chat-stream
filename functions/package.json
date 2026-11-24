@@ -2,7 +2,9 @@
   "name": "functions",
   "private": true,
   "main": "lib/index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
@@ -10,6 +12,7 @@
     "test:integration": "vitest run test/integration"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "express": "^5.3.0",
     "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.4.0"

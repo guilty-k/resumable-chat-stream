@@ -126,7 +126,7 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
       // 마지막 라운드에는 도구를 주지 않는다. 도구만 계속 부르며 끝나지 않는 일을 막는다.
       const tools = round < config.maxToolRounds ? TOOL_DECLARATIONS : [];
       let roundText = '';
-      const calls: { name: string; args: Record<string, unknown> }[] = [];
+      const calls: { name: string; args: Record<string, unknown>; thoughtSignature?: string }[] = [];
 
       for (let tryNo = 0; ; tryNo++) {
         let emitted = false;
@@ -147,7 +147,7 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
               writer.text(chunk.text);
             } else if (chunk.type === 'tool_call') {
               emitted = true;
-              calls.push({ name: chunk.name, args: chunk.args });
+              calls.push({ name: chunk.name, args: chunk.args, thoughtSignature: chunk.thoughtSignature });
             } else {
               finishReason = chunk.reason;
               usage.inputTokens += chunk.usage.inputTokens;
@@ -167,7 +167,7 @@ export async function runTurn(p: RunParams, deps: RunDeps): Promise<void> {
       replyText += roundText;
       if (calls.length === 0 || tools.length === 0) break;
 
-      messages.push({ role: 'model', parts: [...(roundText ? [{ text: roundText }] : []), ...calls.map((c) => ({ functionCall: c }))] });
+      messages.push({ role: 'model', parts: [...(roundText ? [{ text: roundText }] : []), ...calls.map((c) => ({ functionCall: { name: c.name, args: c.args }, thoughtSignature: c.thoughtSignature }))] });
       const responses: LlmMessage['parts'] = [];
       for (const [i, call] of calls.entries()) {
         const callId = `${round + 1}-${i + 1}`;
