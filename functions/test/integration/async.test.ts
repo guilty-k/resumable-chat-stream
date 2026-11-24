@@ -53,4 +53,53 @@ describe('응답과 분리된 뒷일', () => {
     // 요약이 생긴 뒤에도 대화는 이어진다.
     expect((await send(user, chatId, '요약 뒤 첫 마디')).error).toBeNull();
   });
+
+  describe('트리거가 중간에 실패한 뒤 다시 실행될 때', () => {
+    /** 트리거를 거치지 않고 끝난 턴 문서를 직접 만든다(set은 수정 이벤트가 아니라서 실제 트리거가 돌지 않는다). */
+    async function finishedTurn(order: number) {
+      const db = dev.db();
+      const uid = `retry-${key()}`;
+      const chat = db.collection('chats').doc();
+      const turnId = key();
+      await chat.set({ uid, characterId: 'seoyul', seriesId: dev.SERIES_ID, premiumOnly: false, activeTurnId: null, turnCount: order });
+      const after = { uid, chatId: chat.id, status: 'completed', attempt: 1, usageDay: '20261125', plan: 'free', order, usage: { inputTokens: 100, outputTokens: 20 } };
+      await chat.collection('turns').doc(turnId).set(after);
+      const event = { chatId: chat.id, turnId, before: { ...after, status: 'streaming' }, after, eventId: key(), eventTime: new Date().toISOString() } as never;
+      return { uid, chatId: chat.id, turnId, event };
+    }
+
+    it('사용량을 더한 뒤 요약 넣기에서 실패해도, 다시 실행하면 사용량은 한 번만 더해지고 요약은 들어간다', async () => {
+      const t = await finishedTurn(config.summaryEveryTurns);
+      const enqueued: unknown[] = [];
+
+      await expect(dev.handleTurnFinished(t.event, { enqueueSummary: async () => Promise.reject(new Error('큐 일시 오류')) })).rejects.toThrow('큐 일시 오류');
+      expect(await usageOf(t.uid)).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+
+      const second = await dev.handleTurnFinished(t.event, { enqueueSummary: async (task) => (enqueued.push(task), 'enqueued' as const) });
+      expect(second).toBe('done');
+      expect(await usageOf(t.uid)).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+      expect(enqueued).toEqual([{ chatId: t.chatId, uptoOrder: config.summaryEveryTurns }]);
+    });
+
+    it('요약 주기가 아닌 턴에서는 큐에 넣지 않는다', async () => {
+      const t = await finishedTurn(config.summaryEveryTurns + 1);
+      let called = false;
+      await dev.handleTurnFinished(t.event, { enqueueSummary: async () => ((called = true), 'enqueued' as const) });
+      expect(called).toBe(false);
+    });
+
+    it('너무 오래된 이벤트는 처리하지 않고 버린다', async () => {
+      const t = await finishedTurn(1);
+      const result = await dev.handleTurnFinished(t.event, { enqueueSummary: async () => 'enqueued', now: () => Date.now() + dev.MAX_EVENT_AGE_MS + 1000 });
+      expect(result).toBe('dropped');
+      expect(await usageOf(t.uid)).toBeUndefined();
+    });
+
+    it('턴이 끝난 변경이 아니면 무시한다', async () => {
+      const t = await finishedTurn(1);
+      const notFinished = { ...(t.event as object), before: (t.event as { after: unknown }).after } as never; // 이미 끝난 턴의 다른 수정
+      expect(await dev.handleTurnFinished(notFinished, { enqueueSummary: async () => 'enqueued' })).toBe('ignored');
+      expect(await usageOf(t.uid)).toBeUndefined();
+    });
+  });
 });

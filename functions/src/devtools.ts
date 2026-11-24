@@ -10,6 +10,7 @@ export { seedCatalog, SERIES_ID, SERIES, EPISODES, CHARACTERS } from './catalog/
 export { composeReply } from './llm/fake';
 export { applyTurnUsage } from './jobs/usage';
 export { summarizeChat } from './jobs/summary';
+export { handleTurnFinished, MAX_EVENT_AGE_MS } from './jobs/turn-finished';
 export { llm } from './llm';
 
 export async function setEntitlement(uid: string, plan: Plan, expiresAt: Date | null = null): Promise<void> {
