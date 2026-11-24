@@ -9,7 +9,8 @@
     "test:integration": "npm run build && LEASE_TTL_MS=2000 LEASE_RENEW_MS=500 FREE_TURNS_PER_DAY=3 SUMMARY_EVERY_TURNS=3 UPSTREAM_BACKOFF_MS=50 FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:exec --only functions,firestore,auth,tasks,eventarc \"npm --prefix functions run test:integration\"",
     "emu": "npm run build && FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:start --only functions,firestore,auth,tasks,eventarc",
     "demo": "npm run build && LEASE_TTL_MS=3000 LEASE_RENEW_MS=1000 FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:exec --only functions,firestore,auth,tasks,eventarc \"node scripts/demo.mjs\"",
-    "chat": "node scripts/chat.mjs"
+    "chat": "node scripts/chat.mjs",
+    "eval": "npm run build && FIREBASE_EMULATORS_PATH=.emulators-cache firebase emulators:exec --only functions,firestore,auth,tasks,eventarc \"node scripts/eval.mjs\""
   },
   "devDependencies": {
     "firebase-tools": "^15.37.0"
