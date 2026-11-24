@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { config } from '../../src/config';
+import { FencedError } from '../../src/errors';
 import { claimResume, claimTurn } from '../../src/core/claim';
 import { runTurn } from '../../src/core/runner';
 import { FakeLlm } from '../../src/llm/fake';
@@ -114,5 +115,57 @@ describe('턴을 만드는 트랜잭션의 커밋이 늦어질 때', () => {
     expect(claim.kind).toBe('run');
     expect(waitedMs, '전제: 턴 생성이 잠금을 임대 시간보다 오래 기다렸다').toBeGreaterThan(config.leaseTtlMs);
     expect((await claimResume({ uid, chatId: chat.id, turnId })).kind).toBe('tail');
+  });
+});
+
+/**
+ * 턴이 커밋된 때와 선점한 요청이 생성을 시작하는 때 사이가 벌어질 수 있다(커밋 응답이 늦게 오거나 프로세스가 밀림).
+ * 그러면 생성을 막 시작했는데 임대는 이미 거의 다 됐거나 만료돼 있다.
+ */
+describe('선점한 요청이 생성을 시작할 때 임대가 이미 낡아 있으면', () => {
+  async function agedTurn() {
+    const db = dev.db();
+    const uid = `aged-${key()}`;
+    await dev.setEntitlement(uid, 'premium');
+    const chat = db.collection('chats').doc();
+    await chat.set({ uid, characterId: 'seoyul', seriesId: dev.SERIES_ID, premiumOnly: false, activeTurnId: null, turnCount: 0 });
+    const turnId = key();
+    const claim = await claimTurn({ uid, chatId: chat.id, turnId, text: '안녕', requestHash: 'h' });
+    if (claim.kind !== 'run') throw new Error('선점 실패');
+    // 선점은 됐지만 생성을 시작하기까지 임대 시간보다 오래 걸린 상황.
+    await chat.collection('turns').doc(turnId).update({ leaseRenewedAt: Timestamp.fromMillis(Date.now() - config.leaseTtlMs - 500) });
+    const calls: number[] = [];
+    const llm = new FakeLlm({ chunkDelayMs: 40, recordCall: async (c) => void calls.push(c.attempt ?? 0) });
+    const run = (c: Extract<typeof claim, { kind: 'run' }>, events: StreamEvent[] = []) =>
+      runTurn({ uid, chatId: chat.id, turnId, ...c, deliver: (e) => events.push(e) }, { llm, repo: firestoreCatalog(db) });
+    return { uid, chatId: chat.id, turnId, claim, calls, run };
+  }
+
+  it('생성을 시작하면서 임대를 새로 건다. 직후에 붙는 요청은 넘겨받지 않는다', async () => {
+    const t = await agedTurn();
+    const events: StreamEvent[] = [];
+    const running = t.run(t.claim, events);
+    await sleep(150); // 임대 연장 주기(500ms)보다 짧다. 주기 연장만으로는 아직 임대가 낡은 채다.
+    expect((await claimResume({ uid: t.uid, chatId: t.chatId, turnId: t.turnId })).kind).toBe('tail');
+    await running;
+    expect(events.at(-1)?.type).toBe('turn.end');
+    expect(t.calls).toEqual([1]);
+  });
+
+  it('시작하기 전에 이미 넘겨받혔으면 LLM을 부르지 않고 물러난다', async () => {
+    const t = await agedTurn();
+    const takeover = await claimResume({ uid: t.uid, chatId: t.chatId, turnId: t.turnId });
+    if (takeover.kind !== 'run') throw new Error('넘겨받기가 일어나야 한다');
+
+    // 원래 선점했던 요청이 뒤늦게 생성을 시작한다.
+    const lateEvents: StreamEvent[] = [];
+    await expect(t.run(t.claim, lateEvents)).rejects.toBeInstanceOf(FencedError);
+    expect(lateEvents).toEqual([]);
+    expect(t.calls).toEqual([]); // LLM을 한 번도 부르지 않았다
+
+    const events: StreamEvent[] = [];
+    await t.run(takeover, events);
+    expect(events.at(-1)?.type).toBe('turn.end');
+    expect(t.calls).toEqual([2]); // 넘겨받은 쪽만 한 번 불렀다
   });
 });
