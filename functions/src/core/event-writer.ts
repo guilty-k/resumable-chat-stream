@@ -3,7 +3,7 @@ import { config } from '../config';
 import { FencedError, isAlreadyExists } from '../errors';
 import { db } from '../firebase';
 import type { ChatDoc, EventType, StreamEvent, TurnDoc } from '../types';
-import { eventRef } from './refs';
+import { eventRef, toWire } from './refs';
 
 type Pending = { type: EventType; data: Record<string, unknown> };
 
@@ -197,10 +197,17 @@ export class EventWriter {
   /**
    * 순번이 이미 쓰여 있었다. 내가 아직 소유자면(멈췄다 깨어난 예전 실행이 끼어든 경우) 다음 순번으로 옮기고,
    * 소유자가 아니면 내가 그 예전 실행이므로 물러난다.
+   *
+   * 옮길 때는 끼어든 이벤트를 내 클라이언트에도 먼저 보낸다. 나는 내가 쓴 이벤트만 전달하므로,
+   * 그러지 않으면 내게 붙은 연결만 그 순번을 못 받아 "순번은 건너뛰지 않는다"는 약속이 깨진다.
    */
   private async resyncOrFence(): Promise<void> {
-    const [turnSnap, last] = await Promise.all([this.p.turn.get(), this.p.turn.collection('events').orderBy('seq', 'desc').limit(1).get()]);
+    const [turnSnap, foreign] = await Promise.all([this.p.turn.get(), this.p.turn.collection('events').where('seq', '>=', this.seq).orderBy('seq').get()]);
     if (turnSnap.get('leaseOwner') !== this.p.runId || turnSnap.get('status') !== 'streaming') throw new FencedError('순번 충돌');
-    this.seq = (last.empty ? 0 : (last.docs[0].get('seq') as number)) + 1;
+    for (const doc of foreign.docs) {
+      const event = toWire(doc.data());
+      this.p.deliver(event);
+      this.seq = event.seq + 1;
+    }
   }
 }

@@ -17,7 +17,7 @@ describe('두 실행이 같은 턴에 쓰려 할 때', () => {
     const turnId = key();
     const turn = chat.collection('turns').doc(turnId);
     await chat.set({ uid: 'u', characterId: 'seoyul', seriesId: dev.SERIES_ID, premiumOnly: false, activeTurnId: turnId, turnCount: 0 });
-    await turn.set({ uid: 'u', chatId: chat.id, status: 'streaming', attempt: 1, leaseOwner: 'A', leaseExpiresAt: Timestamp.now(), usageDay: '20261125', plan: 'free' });
+    await turn.set({ uid: 'u', chatId: chat.id, status: 'streaming', attempt: 1, leaseOwner: 'A', leaseRenewedAt: Timestamp.now(), usageDay: '20261125', plan: 'free' });
 
     const seenA: StreamEvent[] = [];
     const seenB: StreamEvent[] = [];
@@ -38,10 +38,15 @@ describe('두 실행이 같은 턴에 쓰려 할 때', () => {
     expect(seenA.at(-1)).toMatchObject({ seq: 3, attempt: 1 });
 
     // B는 3번이 이미 있어서 부딪히지만, 아직 소유자이므로 다음 순번으로 옮겨 쓴다.
+    // 이때 A가 끼워 넣은 3번을 B의 클라이언트에도 먼저 보낸다. 그러지 않으면 B에 붙은 연결만 3번을 건너뛴다.
     b.push('turn.reset', { reason: 'lease_expired' });
     b.text('새 실행의 답');
     await b.flush();
-    expect(seenB.map((e) => e.seq)).toEqual([4, 5]);
+    expect(seenB.map((e) => [e.seq, e.attempt, e.type])).toEqual([
+      [3, 1, 'text.delta'],
+      [4, 2, 'turn.reset'],
+      [5, 2, 'text.delta'],
+    ]);
 
     // A가 또 쓰려 하면 이번에는 B가 쓴 순번과 부딪히고, 소유자가 아니므로 물러난다.
     a.text('또 뒤늦은 조각');
@@ -54,6 +59,8 @@ describe('두 실행이 같은 턴에 쓰려 할 때', () => {
 
     await b.finish('turn.end', { finishReason: 'stop', usage: { inputTokens: 1, outputTokens: 1 } }, (tx) => tx.update(turn, { status: 'completed' }));
     expect((await turn.get()).get('status')).toBe('completed');
+    // B의 클라이언트가 받은 것(넘겨받기 전의 1, 2번은 이어받기가 채운다)은 저장된 3번 이후와 똑같다.
+    expect(seenB.map((e) => e.seq)).toEqual([3, 4, 5, 6]);
 
     const stored = (await turn.collection('events').orderBy('seq').get()).docs.map((d) => {
       const { seq, attempt, type, data } = d.data();
@@ -79,7 +86,7 @@ describe('두 실행이 같은 턴에 쓰려 할 때', () => {
     const turnId = key();
     const turn = chat.collection('turns').doc(turnId);
     await chat.set({ uid: 'u', activeTurnId: turnId, turnCount: 0 });
-    await turn.set({ uid: 'u', status: 'streaming', attempt: 2, leaseOwner: 'B', leaseExpiresAt: Timestamp.now(), usageDay: '20261125' });
+    await turn.set({ uid: 'u', status: 'streaming', attempt: 2, leaseOwner: 'B', leaseRenewedAt: Timestamp.now(), usageDay: '20261125' });
 
     const zombie = new EventWriter({ chat, turn, runId: 'A', attempt: 1, startSeq: 1, deliver: () => undefined, onFailure: () => undefined });
     await expect(zombie.finish('turn.end', { finishReason: 'stop', usage: { inputTokens: 0, outputTokens: 0 } }, (tx) => tx.update(turn, { status: 'completed' }))).rejects.toBeInstanceOf(FencedError);
