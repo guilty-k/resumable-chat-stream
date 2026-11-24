@@ -5,6 +5,8 @@ import type { StreamEvent } from '../types';
 export const chatRef = (chatId: string) => db().doc(`chats/${chatId}`);
 export const turnRef = (chatId: string, turnId: string) => db().doc(`chats/${chatId}/turns/${turnId}`);
 export const summaryRef = (chatId: string) => db().doc(`chats/${chatId}/memory/summary`);
+export const OUTBOX_PATH = 'chats/{chatId}/turns/{turnId}/outbox/{docId}';
+export const finishedOutboxRef = (turn: DocumentReference) => turn.collection('outbox').doc('finished');
 export const entitlementRef = (uid: string) => db().doc(`entitlements/${uid}`);
 export const usageRef = (uid: string, day: string) => db().doc(`usageDaily/${uid}_${day}`);
 

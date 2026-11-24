@@ -5,7 +5,7 @@ import Ajv from 'ajv';
 import { expect } from 'vitest';
 import { createChat, defaultBaseUrl, emulatorSignUp, readNdjson, sendTurn, type StreamEvent, type TurnResult } from '../../../client/stream-client.mjs';
 import * as dev from '../../src/devtools';
-import type { ChatDoc, SummaryDoc, TurnDoc, UsageDailyDoc } from '../../src/types';
+import type { ChatDoc, FinishedOutboxDoc, SummaryDoc, TurnDoc, UsageDailyDoc } from '../../src/types';
 
 export { dev };
 export const baseUrl = defaultBaseUrl();
@@ -75,6 +75,15 @@ export async function turnDoc(chatId: string, turnId: string): Promise<TurnDoc |
 
 export async function chatDoc(chatId: string): Promise<ChatDoc> {
   return (await dev.db().doc(`chats/${chatId}`).get()).data() as ChatDoc;
+}
+
+export async function outboxDoc(chatId: string, turnId: string): Promise<FinishedOutboxDoc | undefined> {
+  return (await dev.db().doc(`chats/${chatId}/turns/${turnId}/outbox/finished`).get()).data() as FinishedOutboxDoc | undefined;
+}
+
+/** 이 턴에 만들어진 완료 기록의 수. 뒷일 트리거는 이 문서의 생성에만 반응하므로 곧 트리거가 깨어난 횟수다. */
+export async function outboxCount(chatId: string, turnId: string): Promise<number> {
+  return (await dev.db().collection(`chats/${chatId}/turns/${turnId}/outbox`).get()).size;
 }
 
 export async function summaryDoc(chatId: string): Promise<SummaryDoc | undefined> {

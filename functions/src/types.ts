@@ -89,6 +89,23 @@ export interface TurnDoc {
   usage?: Usage;
   metrics?: TurnMetrics;
   error?: { code: TurnErrorCode; message: string };
+}
+
+/**
+ * 턴이 끝났다는 기록. chats/{chatId}/turns/{turnId}/outbox/finished에, 턴을 닫는 트랜잭션 안에서 함께 만든다.
+ *
+ * 뒷일 트리거는 이 문서의 생성에만 반응한다. 턴 문서의 수정에 반응하게 하면 임대 연장 같은
+ * 관계없는 수정에도 함수가 실행된다. 턴을 닫는 것과 이 문서를 만드는 것이 한 트랜잭션이라
+ * "턴은 닫혔는데 뒷일이 시작되지 않는" 일도 없다.
+ */
+export interface FinishedOutboxDoc {
+  uid: string;
+  status: Exclude<TurnStatus, 'streaming'>;
+  /** 완료된 턴의 채팅 안 순서. 실패한 턴에는 없다. */
+  order: number | null;
+  usage: Usage;
+  usageDay: string;
+  createdAt: Timestamp;
   /** 사용량 집계가 반영된 시각. 트리거가 중복 전달돼도 한 번만 더하게 한다. */
   usageAppliedAt?: Timestamp;
 }

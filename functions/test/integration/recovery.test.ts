@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyEvent, newTurnState } from '../../../client/stream-client.mjs';
 import { config } from '../../src/config';
-import { collect, dev, expectWellFormed, key, newChat, newUser, post, resume, send, sleep, turnDoc, typesOf, usageOf } from './helpers';
+import { collect, dev, expectWellFormed, key, newChat, newUser, outboxCount, outboxDoc, post, resume, send, sleep, turnDoc, typesOf, usageOf } from './helpers';
 
 beforeAll(() => dev.seedCatalog(dev.db()));
 
@@ -21,6 +21,9 @@ describe('생성하던 인스턴스가 죽었을 때', () => {
     const calls = await dev.fakeLlmCalls(turnId);
     expect(calls.map((c) => c.attempt)).toEqual([1, 2]); // 시도마다 한 번씩만 불렀다
     expect((await usageOf(user.uid))!.turns).toBe(1); // 다시 생성해도 횟수는 한 번
+    // 두 번 생성했어도 완료 기록은 하나다. 밀려난 첫 실행은 턴을 닫지 못했다.
+    expect(await outboxCount(chatId, turnId)).toBe(1);
+    expect(await outboxDoc(chatId, turnId)).toMatchObject({ status: 'completed', order: 1 });
 
     // 저장된 이벤트: 첫 시도의 조각들, turn.reset, 두 번째 시도의 답. 순번은 끊기지 않는다.
     const stored = await collect(await resume(user, chatId, turnId, 0));
@@ -44,6 +47,7 @@ describe('생성하던 인스턴스가 죽었을 때', () => {
     expect(await turnDoc(chatId, turnId)).toMatchObject({ status: 'failed', attempt: config.maxAttempts, error: { code: 'attempts_exhausted' } });
     expect((await dev.fakeLlmCalls(turnId)).map((c) => c.attempt)).toEqual([1, 2, 3]);
     expect((await usageOf(user.uid))!.turns).toBe(0);
+    expect(await outboxDoc(chatId, turnId)).toMatchObject({ status: 'failed', order: null });
     // 실패한 턴 뒤에도 채팅은 계속 쓸 수 있다.
     expect((await send(user, chatId, '다시 안녕')).error).toBeNull();
   });
@@ -62,6 +66,7 @@ describe('생성하던 인스턴스가 죽었을 때', () => {
     const stored = await collect(await resume(user, chatId, deadId, 0));
     expectWellFormed(stored);
     expect(stored.at(-1)).toMatchObject({ type: 'error', data: { code: 'abandoned', retryable: false } });
+    expect(await outboxDoc(chatId, deadId)).toMatchObject({ status: 'failed', order: null });
     expect((await usageOf(user.uid))!.turns).toBe(1); // 멈춘 턴은 환급, 새 턴만 1회
   });
 });
