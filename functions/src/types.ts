@@ -63,7 +63,11 @@ export interface TurnDoc {
   status: TurnStatus;
   attempt: number;
   leaseOwner: string;
-  leaseExpiresAt: Timestamp;
+  /**
+   * 임대를 마지막으로 연장한 시각. 서버 타임스탬프(커밋된 시각)로 쓴다.
+   * 만료는 읽는 쪽이 이 시각 + 임대 시간으로 판단한다(core/lease.ts).
+   */
+  leaseRenewedAt: Timestamp;
   /** 사용 횟수를 올린 날(UTC, yyyymmdd). 실패하면 이 날의 횟수를 돌려준다. */
   usageDay: string;
   plan: Plan;

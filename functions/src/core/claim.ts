@@ -4,6 +4,7 @@ import { config, type Plan } from '../config';
 import { db } from '../firebase';
 import type { ChatDoc, EntitlementDoc, TurnDoc, UsageDailyDoc } from '../types';
 import { checkQuota, resolvePlan, secondsUntilNextUtcDay, utcDay } from './quota';
+import { leaseEndsAtMs, leaseExpired } from './lease';
 import { chatRef, entitlementRef, turnRef, usageRef } from './refs';
 import { writeFailure } from './turn-state';
 
@@ -32,7 +33,7 @@ async function resolveExisting(
 ): Promise<ClaimResult> {
   const { turnData, now } = p;
   if (turnData.status !== 'streaming') return { kind: 'tail' };
-  if (turnData.leaseExpiresAt.toMillis() > now.getTime()) return { kind: 'tail' };
+  if (!leaseExpired(turnData, now.getTime())) return { kind: 'tail' };
 
   // 임대가 만료됐다. 생성하던 인스턴스가 죽었거나 멈췄다고 본다.
   const lastSeq = await lastSeqOf(tx, p.turn);
@@ -44,7 +45,7 @@ async function resolveExisting(
   tx.update(p.turn, {
     attempt: turnData.attempt + 1,
     leaseOwner: runId,
-    leaseExpiresAt: Timestamp.fromMillis(now.getTime() + config.leaseTtlMs),
+    leaseRenewedAt: FieldValue.serverTimestamp(),
   });
   return { kind: 'run', attempt: turnData.attempt + 1, startSeq: lastSeq + 1, runId, userText: turnData.userText, plan: turnData.plan };
 }
@@ -78,7 +79,7 @@ export function claimTurn(p: { uid: string; chatId: string; turnId: string; text
       const otherRef = turnRef(p.chatId, chatData.activeTurnId);
       const other = (await tx.get(otherRef)).data() as TurnDoc | undefined;
       if (other?.status === 'streaming') {
-        const remainingMs = other.leaseExpiresAt.toMillis() - now.getTime();
+        const remainingMs = leaseEndsAtMs(other) - now.getTime();
         if (remainingMs > 0) {
           return {
             kind: 'reject',
@@ -123,7 +124,7 @@ export function claimTurn(p: { uid: string; chatId: string; turnId: string; text
       status: 'streaming',
       attempt: 1,
       leaseOwner: runId,
-      leaseExpiresAt: Timestamp.fromMillis(now.getTime() + config.leaseTtlMs),
+      leaseRenewedAt: FieldValue.serverTimestamp() as unknown as Timestamp, // 커밋된 시각으로 채워진다
       usageDay: day,
       plan,
       createdAt: Timestamp.fromDate(now),

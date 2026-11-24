@@ -1,6 +1,7 @@
 import type { DocumentReference } from 'firebase-admin/firestore';
 import { config } from '../config';
 import { TERMINAL_EVENTS, type StreamEvent } from '../types';
+import { leaseExpired } from './lease';
 import { toWire } from './refs';
 
 export type TailEnd =
@@ -57,8 +58,7 @@ export function tailEvents(p: {
       const snap = await p.turn.get();
       if (settled) return;
       if (snap.get('status') === 'streaming') {
-        const expiresAt = snap.get('leaseExpiresAt') as FirebaseFirestore.Timestamp;
-        if (expiresAt.toMillis() <= Date.now()) finish('stalled');
+        if (leaseExpired({ leaseRenewedAt: snap.get('leaseRenewedAt') })) finish('stalled');
         return;
       }
       const rest = await p.turn.collection('events').where('seq', '>', lastSeq).orderBy('seq').get();
