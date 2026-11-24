@@ -1,11 +1,11 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { config } from '../config';
-import { chatRef } from '../core/refs';
+import { chatRef, summaryRef } from '../core/refs';
 import { db } from '../firebase';
 import { buildSummaryPrompt } from '../llm/prompt';
 import type { LlmProvider } from '../llm/types';
 import { logEvent } from '../obs/log';
-import type { CharacterDoc, ChatDoc, TurnDoc } from '../types';
+import type { CharacterDoc, ChatDoc, SummaryDoc, TurnDoc } from '../types';
 
 export interface SummaryTask {
   chatId: string;
@@ -23,18 +23,23 @@ export function summaryTaskFor(chatId: string, order: number | undefined): Summa
 export const summaryTaskId = (task: SummaryTask) => `summary-${task.chatId}-${task.uptoOrder}`;
 
 /**
- * 긴 대화의 앞부분을 요약해 채팅 문서에 저장한다. 다음 턴부터 시스템 프롬프트에 들어간다.
+ * 긴 대화의 앞부분을 요약해 요약 문서에 저장한다. 다음 턴부터 시스템 프롬프트에 들어간다.
+ *
  * 작업 큐는 같은 작업을 두 번 이상 전달할 수 있으므로, 이미 그 지점까지 요약돼 있으면 LLM을 부르지 않고 끝낸다.
+ * 저장은 요약 문서만 읽고 쓴다. 채팅 문서는 요청 경로가 쓰는 문서라서 여기서는 읽기만 하고 잠금을 걸지 않는다.
  */
 export async function summarizeChat(task: SummaryTask, llm: LlmProvider): Promise<'updated' | 'skipped'> {
   const chat = chatRef(task.chatId);
-  const before = (await chat.get()).data() as ChatDoc | undefined;
-  if (!before) return 'skipped';
-  const from = before.summary?.uptoOrder ?? 0;
+  const summary = summaryRef(task.chatId);
+  const [chatSnap, summarySnap] = await Promise.all([chat.get(), summary.get()]);
+  const chatData = chatSnap.data() as ChatDoc | undefined;
+  if (!chatData) return 'skipped';
+  const before = summarySnap.data() as SummaryDoc | undefined;
+  const from = before?.uptoOrder ?? 0;
   if (from >= task.uptoOrder) return 'skipped';
 
   const [characterSnap, turnsSnap] = await Promise.all([
-    db().doc(`characters/${before.characterId}`).get(),
+    db().doc(`characters/${chatData.characterId}`).get(),
     chat.collection('turns').where('order', '>', from).where('order', '<=', task.uptoOrder).orderBy('order').get(),
   ]);
   const character = characterSnap.data() as CharacterDoc;
@@ -42,7 +47,7 @@ export async function summarizeChat(task: SummaryTask, llm: LlmProvider): Promis
     .map((d) => d.data() as TurnDoc)
     .map((t) => `사용자: ${t.userText}\n${character.name}: ${t.replyText ?? ''}`)
     .join('\n');
-  const input = [before.summary ? `이전 요약: ${before.summary.text}` : null, transcript].filter(Boolean).join('\n\n');
+  const input = [before ? `이전 요약: ${before.text}` : null, transcript].filter(Boolean).join('\n\n');
 
   let text = '';
   let usage = { inputTokens: 0, outputTokens: 0 };
@@ -59,10 +64,10 @@ export async function summarizeChat(task: SummaryTask, llm: LlmProvider): Promis
   }
 
   const result = await db().runTransaction(async (tx) => {
-    const now = (await tx.get(chat)).data() as ChatDoc | undefined;
+    const now = (await tx.get(summary)).data() as SummaryDoc | undefined;
     // LLM을 부르는 사이에 다른 전달이 먼저 끝냈으면 덮어쓰지 않는다.
-    if (!now || (now.summary?.uptoOrder ?? 0) >= task.uptoOrder) return 'skipped' as const;
-    tx.update(chat, { summary: { text, uptoOrder: task.uptoOrder, updatedAt: FieldValue.serverTimestamp() } });
+    if ((now?.uptoOrder ?? 0) >= task.uptoOrder) return 'skipped' as const;
+    tx.set(summary, { text, uptoOrder: task.uptoOrder, updatedAt: FieldValue.serverTimestamp() });
     return 'updated' as const;
   });
   logEvent('summary_finished', { chatId: task.chatId, uptoOrder: task.uptoOrder, result, turns: turnsSnap.size, provider: llm.name, model: llm.model, ...usage });

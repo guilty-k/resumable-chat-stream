@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../../src/config';
-import { chatDoc, dev, key, newChat, newUser, send, summaryCalls, turnDoc, usageOf, waitFor } from './helpers';
+import { chatDoc, dev, key, newChat, newUser, send, sleep, summaryCalls, summaryDoc, turnDoc, usageOf, waitFor } from './helpers';
 
 beforeAll(() => dev.seedCatalog(dev.db()));
 
@@ -38,12 +38,10 @@ describe('응답과 분리된 뒷일', () => {
     const every = config.summaryEveryTurns;
     for (let i = 0; i < every; i++) await send(user, chatId, `${i + 1}번째 이야기`);
 
-    const chat = await waitFor(async () => {
-      const c = await chatDoc(chatId);
-      return c.summary ? c : undefined;
-    });
-    expect(chat.summary).toMatchObject({ uptoOrder: every });
-    expect(chat.summary!.text.length).toBeGreaterThan(0);
+    const summary = await waitFor(() => summaryDoc(chatId));
+    expect(summary).toMatchObject({ uptoOrder: every });
+    expect(summary.text.length).toBeGreaterThan(0);
+    expect((await chatDoc(chatId)).turnCount).toBe(every);
     expect(await summaryCalls(chatId)).toBe(1);
 
     // 작업 큐가 같은 작업을 한 번 더 전달한 상황.
@@ -100,6 +98,34 @@ describe('응답과 분리된 뒷일', () => {
       const notFinished = { ...(t.event as object), before: (t.event as { after: unknown }).after } as never; // 이미 끝난 턴의 다른 수정
       expect(await dev.handleTurnFinished(notFinished, { enqueueSummary: async () => 'enqueued' })).toBe('ignored');
       expect(await usageOf(t.uid)).toBeUndefined();
+    });
+  });
+
+  describe('요약 저장과 요청 경로', () => {
+    it('채팅 문서를 읽고 쓰는 트랜잭션이 열려 있어도 요약 저장은 기다리지 않는다', async () => {
+      const db = dev.db();
+      const chat = db.collection('chats').doc();
+      await chat.set({ uid: 'u', characterId: 'seoyul', seriesId: dev.SERIES_ID, premiumOnly: false, activeTurnId: null, turnCount: 3 });
+      for (let order = 1; order <= 3; order++) {
+        await chat.collection('turns').doc(key()).set({ uid: 'u', chatId: chat.id, status: 'completed', order, userText: `${order}번째 질문`, replyText: `${order}번째 답` });
+      }
+
+      // 턴 종료가 하는 일과 같은 모양: 채팅 문서를 읽고, 잠시 뒤 쓴다.
+      const requestPath = db.runTransaction(async (tx) => {
+        const snap = await tx.get(chat);
+        await sleep(1500);
+        tx.update(chat, { turnCount: (snap.get('turnCount') as number) + 1 });
+      });
+      await sleep(100);
+
+      const startedAt = Date.now();
+      const result = await dev.summarizeChat({ chatId: chat.id, uptoOrder: 3 }, dev.llm());
+      const tookMs = Date.now() - startedAt;
+      await requestPath;
+
+      expect(result).toBe('updated');
+      expect(tookMs, '요약 저장이 채팅 문서의 잠금을 기다렸다').toBeLessThan(1000);
+      expect((await chat.get()).get('turnCount')).toBe(4);
     });
   });
 });

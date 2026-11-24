@@ -48,10 +48,19 @@ export interface ChatDoc {
   /** 진행 중인 턴. 채팅 하나에서 동시에 생성되는 턴은 하나다. */
   activeTurnId: string | null;
   turnCount: number;
-  summary?: { text: string; uptoOrder: number; updatedAt: Timestamp };
-  /** 요약 작업을 큐에 넣은 마지막 지점(중복 넣기 방지). */
-  summaryQueuedUpto?: number;
   createdAt: Timestamp;
+}
+
+/**
+ * 대화 요약. 채팅 문서가 아니라 chats/{chatId}/memory/summary에 따로 둔다.
+ * 채팅 문서는 요청 경로(턴 선점·종료)가 읽고 쓰는 문서라서, 백그라운드 작업이 같은 문서를 쓰면
+ * 서로의 잠금을 기다리며 응답이 늦어진다.
+ */
+export interface SummaryDoc {
+  text: string;
+  /** 이 순서의 턴까지 요약에 들어 있다. */
+  uptoOrder: number;
+  updatedAt: Timestamp;
 }
 
 export interface TurnDoc {

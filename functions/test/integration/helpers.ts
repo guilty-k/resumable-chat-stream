@@ -5,7 +5,7 @@ import Ajv from 'ajv';
 import { expect } from 'vitest';
 import { createChat, defaultBaseUrl, emulatorSignUp, readNdjson, sendTurn, type StreamEvent, type TurnResult } from '../../../client/stream-client.mjs';
 import * as dev from '../../src/devtools';
-import type { ChatDoc, TurnDoc, UsageDailyDoc } from '../../src/types';
+import type { ChatDoc, SummaryDoc, TurnDoc, UsageDailyDoc } from '../../src/types';
 
 export { dev };
 export const baseUrl = defaultBaseUrl();
@@ -75,6 +75,10 @@ export async function turnDoc(chatId: string, turnId: string): Promise<TurnDoc |
 
 export async function chatDoc(chatId: string): Promise<ChatDoc> {
   return (await dev.db().doc(`chats/${chatId}`).get()).data() as ChatDoc;
+}
+
+export async function summaryDoc(chatId: string): Promise<SummaryDoc | undefined> {
+  return (await dev.db().doc(`chats/${chatId}/memory/summary`).get()).data() as SummaryDoc | undefined;
 }
 
 export async function usageOf(uid: string): Promise<UsageDailyDoc | undefined> {
