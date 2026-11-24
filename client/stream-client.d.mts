@@ -22,6 +22,7 @@ export interface TurnResult extends TurnState {
   connections: number;
   drops: number;
   reconnects: number;
+  idleTimeouts: number;
 }
 
 export class ApiError extends Error {
@@ -43,6 +44,8 @@ export function sendTurn(o: {
   dropWhen?: (ev: StreamEvent, state: TurnState) => boolean;
   maxReconnects?: number;
   baseDelayMs?: number;
+  idleTimeoutMs?: number;
+  fetch?: (url: string, init?: any) => Promise<any>;
 }): Promise<TurnResult>;
 export function createChat(o: { baseUrl: string; token: string; characterId: string }): Promise<{ chatId: string; characterId: string; seriesId: string }>;
 export function emulatorSignUp(authHost?: string): Promise<{ uid: string; token: string }>;

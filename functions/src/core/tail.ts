@@ -37,36 +37,63 @@ export function tailEvents(p: {
     };
     const onAbort = () => finish('closed');
 
-    const unsubscribe = p.turn
-      .collection('events')
-      .where('seq', '>', p.after)
-      .orderBy('seq')
-      .onSnapshot(
-        (snap) => {
-          for (const change of snap.docChanges()) {
-            if (settled || change.type !== 'added') continue;
-            const event = toWire(change.doc.data());
-            if (event.seq <= lastSeq) continue;
-            lastSeq = event.seq;
-            p.deliver(event);
-            if (TERMINAL_EVENTS.has(event.type)) finish('terminal');
-          }
-        },
-        (e) => finish('closed', e),
-      );
+    let unsubscribe: () => void = () => undefined;
+    let watchdog: NodeJS.Timeout | undefined;
+    const send = (doc: FirebaseFirestore.DocumentData): boolean => {
+      const event = toWire(doc);
+      if (event.seq <= lastSeq) return false;
+      lastSeq = event.seq;
+      p.deliver(event);
+      return TERMINAL_EVENTS.has(event.type);
+    };
 
-    // 이벤트가 안 오는 동안 생성하던 쪽이 죽었는지 본다.
-    const watchdog = setInterval(() => {
-      if (Date.now() >= p.deadlineAt) return finish('timeout');
-      void p.turn.get().then(
-        (snap) => {
-          if (settled || snap.get('status') !== 'streaming') return; // 끝났으면 종료 이벤트가 리스너로 온다
-          const expiresAt = snap.get('leaseExpiresAt') as FirebaseFirestore.Timestamp;
-          if (expiresAt.toMillis() <= Date.now()) finish('stalled');
-        },
-        () => undefined, // 일시 오류면 다음 주기에 다시 본다
-      );
-    }, Math.min(config.leaseRenewMs, 2_000));
+    /**
+     * 턴 문서를 보고 더 기다릴 필요가 있는지 판단한다.
+     *  - 끝난 턴: 종료 이벤트는 상태 변경과 같은 트랜잭션으로 쓰였으므로 지금 읽으면 남은 이벤트가 전부 있다.
+     *    남은 것을 보내고 닫는다. 클라이언트가 이미 끝까지 받았다면(after가 마지막 순번) 보낼 것 없이 닫힌다.
+     *  - 생성 중인데 임대가 만료됨: 생성하던 쪽이 죽었다.
+     */
+    const check = async (): Promise<void> => {
+      const snap = await p.turn.get();
+      if (settled) return;
+      if (snap.get('status') === 'streaming') {
+        const expiresAt = snap.get('leaseExpiresAt') as FirebaseFirestore.Timestamp;
+        if (expiresAt.toMillis() <= Date.now()) finish('stalled');
+        return;
+      }
+      const rest = await p.turn.collection('events').where('seq', '>', lastSeq).orderBy('seq').get();
+      if (settled) return;
+      for (const doc of rest.docs) send(doc.data());
+      finish('terminal');
+    };
+
+    const subscribe = () => {
+      unsubscribe = p.turn
+        .collection('events')
+        .where('seq', '>', lastSeq)
+        .orderBy('seq')
+        .onSnapshot(
+          (snap) => {
+            for (const change of snap.docChanges()) {
+              if (settled || change.type !== 'added') continue;
+              if (send(change.doc.data())) finish('terminal');
+            }
+          },
+          (e) => finish('closed', e),
+        );
+      watchdog = setInterval(() => {
+        if (Date.now() >= p.deadlineAt) return finish('timeout');
+        void check().catch(() => undefined); // 일시 오류면 다음 주기에 다시 본다
+      }, Math.min(config.leaseRenewMs, 2_000));
+    };
+
+    // 이미 끝난 턴이면 리스너를 열지 않고 바로 닫는다.
+    check().then(
+      () => {
+        if (!settled) subscribe();
+      },
+      (e) => finish('closed', e),
+    );
 
     if (p.signal.aborted) onAbort();
     else p.signal.addEventListener('abort', onAbort, { once: true });
