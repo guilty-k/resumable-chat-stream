@@ -29,10 +29,11 @@ describe('임대 갱신과 턴 종료가 겹칠 때', () => {
       const deps = { llm: new FakeLlm({ chunkDelayMs: 2 }), repo: firestoreCatalog(db) };
       for (let i = 0; i < 12; i++) {
         const turnId = key();
+        // 선점부터 잰다. 앞 턴의 뒷일(사용량 집계, 요약)이 도는 중에 다음 턴이 들어오는 상황까지 본다.
+        const startedAt = Date.now();
         const claim = await claimTurn({ uid, chatId: chat.id, turnId, text: `안녕 ${i}`, requestHash: `h${i}` });
         if (claim.kind !== 'run') throw new Error(`턴을 선점하지 못했다: ${JSON.stringify(claim)}`);
         const events: StreamEvent[] = [];
-        const startedAt = Date.now();
         await runTurn({ uid, chatId: chat.id, turnId, ...claim, deliver: (e) => events.push(e) }, deps);
         durations.push(Date.now() - startedAt);
         expect(events.at(-1)?.type, `${i}번째 턴의 마지막 이벤트`).toBe('turn.end');
@@ -40,8 +41,9 @@ describe('임대 갱신과 턴 종료가 겹칠 때', () => {
     } finally {
       config.leaseRenewMs = savedRenewMs;
     }
-    // 답 하나는 100자 남짓이고 조각 지연이 2ms라 정상이면 1초 안에 끝난다.
-    expect(Math.max(...durations), `턴별 소요(ms): ${durations.join(', ')}`).toBeLessThan(3000);
+    // 답 하나는 100자 남짓이고 조각 지연이 2ms라 정상이면 0.2초쯤 걸린다.
+    // 잠금 충돌이 한 번이라도 나면 에뮬레이터의 잠금 대기(약 2초)만큼 튄다.
+    expect(Math.max(...durations), `턴별 소요(ms): ${durations.join(', ')}`).toBeLessThan(1500);
     expect((await chat.get()).get('turnCount')).toBe(12);
   }, 120_000);
 });
