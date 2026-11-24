@@ -88,12 +88,16 @@ export function applyEvent(state, ev) {
  * @param {(ev: object, state: object) => boolean} [o.dropWhen]  true를 돌려주면 그 이벤트 직후 연결을 끊는다(장애 주입용)
  * @param {number} [o.maxReconnects]  연속 실패 허용 횟수
  * @param {number} [o.baseDelayMs]
+ * @param {number} [o.idleTimeoutMs]  이 시간 동안 한 줄도(heartbeat 포함) 안 오면 끊긴 것으로 본다
+ * @param {typeof fetch} [o.fetch]    테스트용 주입
  */
 export async function sendTurn(o) {
   const state = newTurnState();
-  const stats = { connections: 0, drops: 0, reconnects: 0 };
+  const stats = { connections: 0, drops: 0, reconnects: 0, idleTimeouts: 0 };
   const maxReconnects = o.maxReconnects ?? 5;
   const baseDelayMs = o.baseDelayMs ?? 500;
+  const idleTimeoutMs = o.idleTimeoutMs ?? 25_000;
+  const doFetch = o.fetch ?? fetch;
   const headers = { Authorization: `Bearer ${o.token}` };
   const turnUrl = `${o.baseUrl}/v1/chats/${o.chatId}/turns`;
   let accepted = false; // 서버가 이 턴을 받았다고 확인됐는가
@@ -102,11 +106,21 @@ export async function sendTurn(o) {
   while (!state.done) {
     const controller = new AbortController();
     let progressed = false;
+    // 연결은 살아 있는데 아무것도 오지 않는 경우(서버가 죽었는데 연결이 안 닫힘)를 잡는다.
+    let idleTimer;
+    const armIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        stats.idleTimeouts++;
+        controller.abort();
+      }, idleTimeoutMs);
+    };
     try {
       stats.connections++;
+      armIdle();
       const res = accepted
-        ? await fetch(`${turnUrl}/${o.turnId}/events?after=${state.lastSeq}`, { headers, signal: controller.signal })
-        : await fetch(turnUrl, {
+        ? await doFetch(`${turnUrl}/${o.turnId}/events?after=${state.lastSeq}`, { headers, signal: controller.signal })
+        : await doFetch(turnUrl, {
             method: 'POST',
             headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': o.turnId },
             body: JSON.stringify({ text: o.text }),
@@ -119,6 +133,7 @@ export async function sendTurn(o) {
       }
       accepted = true;
       for await (const ev of readNdjson(res)) {
+        armIdle();
         if (!applyEvent(state, ev)) continue;
         progressed = true;
         o.onEvent?.(ev, state);
@@ -135,6 +150,7 @@ export async function sendTurn(o) {
       if (e?.fatal) throw e;
       if (e?.name !== 'AbortError' && !(e instanceof ApiError) && !isNetworkError(e)) throw e;
     } finally {
+      clearTimeout(idleTimer);
       controller.abort();
     }
 

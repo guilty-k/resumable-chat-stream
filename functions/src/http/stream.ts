@@ -75,9 +75,10 @@ export async function serveTurnStream(
     }
   } catch (e) {
     if (e instanceof SimulatedCrash) {
-      // 인스턴스가 죽은 것처럼 종료 이벤트 없이 연결을 끊는다.
+      // 인스턴스가 죽은 것처럼 종료 이벤트 없이 연결을 닫는다.
+      // res.destroy()가 더 비슷하지만 Functions 에뮬레이터는 그 경우 클라이언트 쪽 연결을 닫아 주지 않는다.
       clearInterval(heartbeat);
-      res.destroy();
+      res.end();
       return;
     }
     // 임대를 잃은 경우도 종료 이벤트 없이 닫는다. 클라이언트는 다시 붙어서 새 실행을 따라간다.
