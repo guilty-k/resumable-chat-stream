@@ -1,0 +1,36 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# Claude Code 로컬 설정
+.claude/settings.local.json
+
+# OS·에디터
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 의존성·빌드 산출물
+node_modules/
+__pycache__/
+.venv/
+dist/
+build/
+.next/
+*.log
+
+# Firebase 에뮬레이터
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.runtimeconfig.json
+lib/
+
+# 커밋하지 않는 개인 메모
+*.local.md
