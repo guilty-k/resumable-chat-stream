@@ -65,7 +65,7 @@ console.log('\n2. 받는 도중 무작위로 끊고 이어받기');
     const r = await send(u, text, { turnId, dropWhen: (ev, s) => !s.done && random() < 0.35 });
     drops += r.drops;
     connections += r.connections;
-    if (r.text === dev.composeReply(text, [])) same++;
+    if (!r.error && r.text === dev.composeReply(text, [])) same++;
     calls += await llmCalls(turnId);
   }
   record('끊고 이어받기', '이어받아 조립한 답 = 끊지 않은 답', same === runs, `${runs}턴 중 ${same}턴 일치, 연결 끊김 ${drops}회(연결 ${connections}회)`);
@@ -79,7 +79,7 @@ console.log('\n3. 같은 키의 요청 10개를 동시에');
   const turnId = randomUUID();
   const text = '버튼을 열 번 눌렀어';
   const results = await Promise.all(Array.from({ length: 10 }, () => send(u, text, { turnId })));
-  const allSame = results.every((r) => r.text === results[0].text && r.text === dev.composeReply(text, []));
+  const allSame = results.every((r) => !r.error && r.text === results[0].text && r.text === dev.composeReply(text, []));
   record('중복 요청', '10개 모두 같은 답', allSame, `답 길이 ${results[0].text.length}자`);
   record('중복 요청', '생성 한 번', (await llmCalls(turnId)) === 1, `LLM 호출 ${await llmCalls(turnId)}회`);
   record('중복 요청', '사용 횟수 한 번', (await turnsUsed(u.uid)) === 1, `하루 횟수 ${await turnsUsed(u.uid)}회 차감`);
@@ -118,10 +118,10 @@ console.log('\n6. 안 본 회차를 물을 때(3화까지 시청)');
 {
   const u = await newUser({ watched: 3 });
   const seen = await send(u, '2화 얘기 해 줘');
-  record('스포일러 차단', '본 회차는 도구로 찾아 답함', seen.text.includes(dev.EPISODES[1].summary), `도구 호출 ${seen.events.filter((e) => e.type === 'tool.call').length}회`);
+  record('스포일러 차단', '본 회차는 도구로 찾아 답함', !seen.error && seen.text.includes(dev.EPISODES[1].summary), `도구 호출 ${seen.events.filter((e) => e.type === 'tool.call').length}회`);
   const unseen = await send(u, '7화 얘기 해 줘');
   const wire = JSON.stringify(unseen.events);
-  record('스포일러 차단', '안 본 회차 내용은 스트림 어디에도 없음', !wire.includes(dev.EPISODES[6].summary) && !wire.includes(dev.EPISODES[6].title), `답: "${unseen.text.slice(0, 34)}…"`);
+  record('스포일러 차단', '안 본 회차 내용은 스트림 어디에도 없음', !unseen.error && !wire.includes(dev.EPISODES[6].summary) && !wire.includes(dev.EPISODES[6].title), `답: "${unseen.text.slice(0, 34)}…"`);
 }
 
 // ── 7. 상한 ───────────────────────────────────────────────────
@@ -129,7 +129,7 @@ console.log('\n7. 무료 사용자의 하루 상한');
 {
   const u = await newUser();
   const limit = Number(process.env.FREE_TURNS_PER_DAY ?? 5);
-  for (let i = 0; i < limit; i++) await send(u, `${i + 1}번째`);
+  for (let i = 0; i < limit; i++) if ((await send(u, `${i + 1}번째`)).error) throw new Error('상한 전의 턴이 실패했다');
   let rejected = null;
   try {
     await send(u, '한 번만 더');
@@ -139,10 +139,21 @@ console.log('\n7. 무료 사용자의 하루 상한');
   record('상한', `${limit}턴 뒤에는 거절`, rejected?.status === 429 && rejected?.code === 'quota_exceeded', `HTTP ${rejected?.status} ${rejected?.code}, Retry-After ${rejected?.retryAfterSec}초`);
 }
 
+// ── 8. 일부러 넣지 않은 실패가 없었는지 ──────────────────────────
+console.log('\n8. 전체 턴 점검');
+const allTurns = await collectTurns(db);
+{
+  // 위 시나리오가 일부러 만든 실패는 upstream_error 1건과 attempts_exhausted 1건뿐이다.
+  const unexpected = allTurns.filter((t) => t.status === 'failed' && !['upstream_error', 'attempts_exhausted'].includes(t.error?.code));
+  const slow = allTurns.filter((t) => t.status === 'completed' && t.metrics?.durationMs > 5000);
+  record('전체 점검', '넣지 않은 실패가 없음', unexpected.length === 0, `끝난 턴 ${allTurns.length}개 중 예상 밖 실패 ${unexpected.length}개${unexpected.length ? ` (${unexpected.map((t) => t.error?.code).join(', ')})` : ''}`);
+  record('전체 점검', '5초 넘게 걸린 턴이 없음', slow.length === 0, `가장 오래 걸린 턴 ${Math.max(...allTurns.map((t) => t.metrics?.durationMs ?? 0))}ms`);
+}
+
 console.log('\n| 시나리오 | 확인한 것 | 결과 | 측정값 |\n|---|---|---|---|');
 for (const r of rows) console.log(`| ${r.scenario} | ${r.check} | ${r.ok ? '통과' : '**실패**'} | ${r.detail} |`);
 console.log(failed ? '\n실패한 항목이 있습니다.' : `\n${rows.length}개 항목 모두 통과.`);
 
 console.log('\n서버가 턴 문서에 남긴 수치(위 시나리오 전체, 일부러 넣은 장애 포함)');
-printReport(summarize(await collectTurns(db)));
+printReport(summarize(allTurns));
 process.exit(failed ? 1 : 0);
