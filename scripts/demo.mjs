@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { createChat, defaultBaseUrl, emulatorSignUp, sendTurn } from '../client/stream-client.mjs';
 import { loadDevtools, percentile, seededRandom } from './lib.mjs';
+import { collectTurns, printReport, summarize } from './metrics-report.mjs';
 
 const dev = loadDevtools();
 const baseUrl = defaultBaseUrl();
@@ -141,4 +142,7 @@ console.log('\n7. 무료 사용자의 하루 상한');
 console.log('\n| 시나리오 | 확인한 것 | 결과 | 측정값 |\n|---|---|---|---|');
 for (const r of rows) console.log(`| ${r.scenario} | ${r.check} | ${r.ok ? '통과' : '**실패**'} | ${r.detail} |`);
 console.log(failed ? '\n실패한 항목이 있습니다.' : `\n${rows.length}개 항목 모두 통과.`);
+
+console.log('\n서버가 턴 문서에 남긴 수치(위 시나리오 전체, 일부러 넣은 장애 포함)');
+printReport(summarize(await collectTurns(db)));
 process.exit(failed ? 1 : 0);

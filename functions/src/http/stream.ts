@@ -61,7 +61,7 @@ export async function serveTurnStream(
         // 넘겨받은 경우, 요청이 가진 순번과 내가 쓰기 시작할 순번 사이를 먼저 채운다.
         if (claim.startSeq - 1 > after) await replayRange(turn, after, claim.startSeq - 1, send);
         await runTurn(
-          { uid: p.uid, chatId: p.chatId, turnId: p.turnId, attempt: claim.attempt, startSeq: claim.startSeq, runId: claim.runId, userText: claim.userText, deliver: send },
+          { uid: p.uid, chatId: p.chatId, turnId: p.turnId, attempt: claim.attempt, startSeq: claim.startSeq, runId: claim.runId, userText: claim.userText, plan: claim.plan, deliver: send },
           { llm: llm(), repo: firestoreCatalog(db()) },
         );
         break;
