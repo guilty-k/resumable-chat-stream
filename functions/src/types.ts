@@ -6,6 +6,7 @@ export type EventType =
   | 'text.delta'
   | 'tool.call'
   | 'tool.result'
+  | 'ui'
   | 'turn.reset'
   | 'turn.end'
   | 'error';

@@ -4,145 +4,327 @@
   "title": "스트림 이벤트 v1",
   "description": "NDJSON 스트림의 한 줄. docs/stream-protocol.md 4절과 짝이다.",
   "oneOf": [
-    { "$ref": "#/definitions/heartbeat" },
-    { "$ref": "#/definitions/turnStart" },
-    { "$ref": "#/definitions/textDelta" },
-    { "$ref": "#/definitions/toolCall" },
-    { "$ref": "#/definitions/toolResult" },
-    { "$ref": "#/definitions/turnReset" },
-    { "$ref": "#/definitions/turnEnd" },
-    { "$ref": "#/definitions/error" }
+    {
+      "$ref": "#/definitions/heartbeat"
+    },
+    {
+      "$ref": "#/definitions/turnStart"
+    },
+    {
+      "$ref": "#/definitions/textDelta"
+    },
+    {
+      "$ref": "#/definitions/toolCall"
+    },
+    {
+      "$ref": "#/definitions/toolResult"
+    },
+    {
+      "$ref": "#/definitions/ui"
+    },
+    {
+      "$ref": "#/definitions/turnReset"
+    },
+    {
+      "$ref": "#/definitions/turnEnd"
+    },
+    {
+      "$ref": "#/definitions/error"
+    }
   ],
   "definitions": {
-    "v": { "const": 1 },
-    "seq": { "type": "integer", "minimum": 1 },
-    "attempt": { "type": "integer", "minimum": 1 },
+    "v": {
+      "const": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
     "heartbeat": {
       "type": "object",
-      "required": ["v", "type"],
+      "required": [
+        "v",
+        "type"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "type": { "const": "heartbeat" }
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "type": {
+          "const": "heartbeat"
+        }
       }
     },
     "turnStart": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "$ref": "#/definitions/attempt" },
-        "type": { "const": "turn.start" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "turn.start"
+        },
         "data": {
           "type": "object",
-          "required": ["chatId", "turnId"],
+          "required": [
+            "chatId",
+            "turnId"
+          ],
           "additionalProperties": false,
           "properties": {
-            "chatId": { "type": "string", "minLength": 1 },
-            "turnId": { "type": "string", "minLength": 1 }
+            "chatId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "turnId": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }
     },
     "textDelta": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "$ref": "#/definitions/attempt" },
-        "type": { "const": "text.delta" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "text.delta"
+        },
         "data": {
           "type": "object",
-          "required": ["text"],
+          "required": [
+            "text"
+          ],
           "additionalProperties": false,
-          "properties": { "text": { "type": "string", "minLength": 1 } }
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     },
     "toolCall": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "$ref": "#/definitions/attempt" },
-        "type": { "const": "tool.call" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "tool.call"
+        },
         "data": {
           "type": "object",
-          "required": ["callId", "name"],
+          "required": [
+            "callId",
+            "name"
+          ],
           "additionalProperties": false,
           "properties": {
-            "callId": { "type": "string", "minLength": 1 },
-            "name": { "type": "string", "minLength": 1 }
+            "callId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }
     },
     "toolResult": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "$ref": "#/definitions/attempt" },
-        "type": { "const": "tool.result" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "tool.result"
+        },
         "data": {
           "type": "object",
-          "required": ["callId", "name", "ok"],
+          "required": [
+            "callId",
+            "name",
+            "ok"
+          ],
           "additionalProperties": false,
           "properties": {
-            "callId": { "type": "string", "minLength": 1 },
-            "name": { "type": "string", "minLength": 1 },
-            "ok": { "type": "boolean" }
+            "callId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ok": {
+              "type": "boolean"
+            }
           }
         }
       }
     },
     "turnReset": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "type": "integer", "minimum": 2 },
-        "type": { "const": "turn.reset" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "type": {
+          "const": "turn.reset"
+        },
         "data": {
           "type": "object",
-          "required": ["reason"],
+          "required": [
+            "reason"
+          ],
           "additionalProperties": false,
-          "properties": { "reason": { "enum": ["lease_expired"] } }
+          "properties": {
+            "reason": {
+              "enum": [
+                "lease_expired"
+              ]
+            }
+          }
         }
       }
     },
     "turnEnd": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "$ref": "#/definitions/attempt" },
-        "type": { "const": "turn.end" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "turn.end"
+        },
         "data": {
           "type": "object",
-          "required": ["finishReason", "usage"],
+          "required": [
+            "finishReason",
+            "usage"
+          ],
           "additionalProperties": false,
           "properties": {
-            "finishReason": { "enum": ["stop", "max_tokens", "blocked"] },
+            "finishReason": {
+              "enum": [
+                "stop",
+                "max_tokens",
+                "blocked"
+              ]
+            },
             "usage": {
               "type": "object",
-              "required": ["inputTokens", "outputTokens"],
+              "required": [
+                "inputTokens",
+                "outputTokens"
+              ],
               "additionalProperties": false,
               "properties": {
-                "inputTokens": { "type": "integer", "minimum": 0 },
-                "outputTokens": { "type": "integer", "minimum": 0 }
+                "inputTokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "outputTokens": {
+                  "type": "integer",
+                  "minimum": 0
+                }
               }
             }
           }
@@ -151,21 +333,100 @@
     },
     "error": {
       "type": "object",
-      "required": ["v", "seq", "attempt", "type", "data"],
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
       "additionalProperties": false,
       "properties": {
-        "v": { "$ref": "#/definitions/v" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "attempt": { "$ref": "#/definitions/attempt" },
-        "type": { "const": "error" },
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "error"
+        },
         "data": {
           "type": "object",
-          "required": ["code", "message", "retryable"],
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
           "additionalProperties": false,
           "properties": {
-            "code": { "enum": ["upstream_error", "attempts_exhausted", "abandoned", "internal"] },
-            "message": { "type": "string" },
-            "retryable": { "type": "boolean" }
+            "code": {
+              "enum": [
+                "upstream_error",
+                "attempts_exhausted",
+                "abandoned",
+                "internal"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "required": [
+        "v",
+        "seq",
+        "attempt",
+        "type",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "$ref": "#/definitions/v"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "attempt": {
+          "$ref": "#/definitions/attempt"
+        },
+        "type": {
+          "const": "ui"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "a2ui"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "a2ui": {
+              "type": "array",
+              "minItems": 1,
+              "description": "A2UI v1.0 메시지. 내용은 A2UI 명세의 스키마로 따로 검사한다.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "const": "1.0"
+                  }
+                }
+              }
+            }
           }
         }
       }

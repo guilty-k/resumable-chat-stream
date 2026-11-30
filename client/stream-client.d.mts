@@ -10,6 +10,8 @@ export interface TurnState {
   lastSeq: number;
   attempt: number;
   text: string;
+  /** 이번 시도에서 받은 A2UI 메시지. */
+  ui: Record<string, any>[];
   events: StreamEvent[];
   done: boolean;
   finishReason: string | null;

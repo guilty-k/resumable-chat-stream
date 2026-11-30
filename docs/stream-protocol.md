@@ -118,13 +118,27 @@ GET /v1/chats/{chatId}/turns/{turnId}
 | `turn.end` | `finishReason`, `usage` | 정상 종료(마지막 이벤트) | 입력 중 표시 제거 |
 | `error` | `code`, `message`, `retryable` | 실패 종료(마지막 이벤트) | 오류 표시, 5.4 참고 |
 | `heartbeat` | 없음 | 연결 유지용. 저장되지 않는다 | 무시 |
-| `ui` | (예약) | 화면 구성 요소를 실어 보낼 자리. v1에서는 보내지 않는다 | 무시 |
+| `ui` | `a2ui` | 화면에 띄울 구성 요소(4.3절) | A2UI 렌더러에 넘긴다. 렌더러가 없으면 무시 |
 
 모르는 `type`은 무시한다. 종류는 v1 안에서 추가될 수 있다.
 
 `finishReason`: `stop`(정상), `max_tokens`(길이 상한에서 잘림), `blocked`(안전 필터).
 
 `tool.call`·`tool.result`에는 도구 인자와 결과를 싣지 않는다. 내부 식별자와 아직 안 본 회차 내용이 화면 쪽으로 새지 않게 하기 위해서다.
+
+### 4.3 `ui` 이벤트
+
+캐릭터가 다음 회차를 권할 때 글과 함께 "이어 보기" 카드를 내려보낸다. `data.a2ui`는 [A2UI v1.0](https://a2ui.org/specification/v1.0-a2ui/) 메시지의 배열이고, 순서대로 A2UI 렌더러에 넘기면 된다.
+
+```json
+{"v":1,"seq":5,"attempt":1,"type":"ui","data":{"a2ui":[{"version":"1.0","createSurface":{"surfaceId":"next-episode-t1-1","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Card","child":"body"},{"id":"body","component":"Column","children":["series","episode","watch"]},{"id":"series","component":"Text","text":{"@path":"/seriesTitle"},"variant":"caption"},{"id":"episode","component":"Text","text":{"@path":"/label"}},{"id":"watch","component":"Button","child":"watchLabel","variant":"primary","action":{"event":{"name":"watch_episode","context":{"seriesId":"rooftop-weather","episode":4}}}},{"id":"watchLabel","component":"Text","text":"이어 보기"}],"dataModel":{"seriesTitle":"옥탑방 기상청","label":"4화 · 전체 12화"}}}]}}
+```
+
+- 구성 요소는 A2UI 기본 카탈로그만 쓴다.
+- 카드의 모양은 서버가 만든다. 모델이 쓴 글이 화면 구성에 들어가지 않는다.
+- 버튼을 누르면 렌더러가 `watch_episode` 이벤트를 낸다. 앱은 `context`의 `seriesId`, `episode`로 재생 화면을 연다. 이 이벤트를 서버로 다시 보낼 필요는 없다.
+- `surfaceId`에는 턴 ID와 시도 번호가 들어 있다. `turn.reset`을 받으면 앞선 시도가 띄운 카드를 지운다(5.2).
+- 카드에는 아직 안 본 회차의 번호만 들어간다. 제목과 내용은 넣지 않는다.
 
 ## 5. 클라이언트가 지켜야 할 규칙
 
@@ -138,7 +152,7 @@ GET /v1/chats/{chatId}/turns/{turnId}
 
 - 지금까지 본 가장 큰 `attempt`를 기억한다.
 - 그보다 작은 `attempt`의 이벤트는 `lastSeq`만 올리고 내용은 버린다. 죽은 줄 알았던 서버가 뒤늦게 쓴 조각일 수 있다.
-- `turn.reset`을 받으면 말풍선 내용을 지우고 그 뒤 `text.delta`부터 다시 쌓는다.
+- `turn.reset`을 받으면 말풍선 내용과 앞선 시도가 띄운 `ui` 구성 요소를 지우고, 그 뒤 이벤트부터 다시 쌓는다.
 
 ### 5.3 연결이 끊겼을 때
 

@@ -41,7 +41,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 클라이언트가 턴 하나에 대해 기억하는 상태. */
 export function newTurnState() {
-  return { lastSeq: 0, attempt: 0, text: '', events: [], done: false, finishReason: null, error: null, usage: null, resets: 0 };
+  return { lastSeq: 0, attempt: 0, text: '', ui: [], events: [], done: false, finishReason: null, error: null, usage: null, resets: 0 };
 }
 
 /** 이벤트 하나를 상태에 반영한다. 화면에 반영해야 하는 이벤트면 true. */
@@ -55,7 +55,11 @@ export function applyEvent(state, ev) {
   switch (ev.type) {
     case 'turn.reset':
       state.text = '';
+      state.ui = []; // 앞선 시도가 띄운 화면 구성 요소도 함께 버린다
       state.resets++;
+      break;
+    case 'ui':
+      if (Array.isArray(ev.data?.a2ui)) state.ui.push(...ev.data.a2ui);
       break;
     case 'text.delta':
       state.text += ev.data.text;

@@ -1,6 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ToolDeclaration } from '../llm/types';
 import type { EpisodeDoc, SeriesDoc } from '../types';
+import type { NextEpisodeCard } from '../ui/next-episode-card';
 
 /** 도구가 읽는 데이터의 경계. 단위 테스트는 메모리 구현을 넣는다. */
 export interface CatalogRepo {
@@ -48,6 +49,12 @@ export const TOOL_DECLARATIONS: ToolDeclaration[] = [
       required: ['episode'],
     },
   },
+  {
+    name: 'suggest_next_episode',
+    description:
+      '사용자가 다음에 볼 회차를 알려 주고 화면에 "이어 보기" 카드를 띄운다. 사용자가 다음에 뭘 볼지 묻거나 이어서 보고 싶어 할 때만 부른다. 그 회차의 내용은 돌려주지 않는다.',
+    parameters: { type: 'object', properties: {} },
+  },
 ];
 
 /**
@@ -64,6 +71,8 @@ export interface ToolOutcome {
   ok: boolean;
   /** 모델에게 돌려주는 값(functionResponse.response). */
   response: Record<string, unknown>;
+  /** 화면에 띄울 카드. 모델에게는 가지 않고 서버가 ui 이벤트로 만들어 보낸다. */
+  card?: NextEpisodeCard;
 }
 
 export async function executeTool(ctx: ToolContext, call: { name: string; args: Record<string, unknown> }): Promise<ToolOutcome> {
@@ -92,6 +101,18 @@ export async function executeTool(ctx: ToolContext, call: { name: string; args: 
         const doc = await ctx.repo.getEpisode(ctx.seriesId, episode);
         if (!doc) return fail('episode_not_found');
         return { ok: true, response: { episode, locked: false, title: doc.title, summary: doc.summary } };
+      }
+      case 'suggest_next_episode': {
+        const [series, last] = await Promise.all([ctx.repo.getSeries(ctx.seriesId), ctx.repo.getLastWatchedEpisode(ctx.uid, ctx.seriesId)]);
+        if (!series) return fail('series_not_found');
+        if (last >= series.totalEpisodes) return { ok: true, response: { finished: true, totalEpisodes: series.totalEpisodes } };
+        const episode = last + 1;
+        // 다음 회차의 번호만 알려 준다. 제목과 내용은 아직 안 본 회차이므로 읽지 않는다.
+        return {
+          ok: true,
+          response: { finished: false, nextEpisode: episode, totalEpisodes: series.totalEpisodes, cardShown: true },
+          card: { seriesId: ctx.seriesId, seriesTitle: series.title, episode, totalEpisodes: series.totalEpisodes },
+        };
       }
       default:
         return fail('unknown_tool');

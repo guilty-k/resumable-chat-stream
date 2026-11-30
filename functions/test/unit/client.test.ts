@@ -48,6 +48,16 @@ describe('클라이언트: 이벤트 적용 규칙', () => {
     expect(s).toMatchObject({ text: '새 글', attempt: 2, resets: 1 });
   });
 
+  it('ui 이벤트의 A2UI 메시지를 모으고, turn.reset에서 함께 버린다', () => {
+    const s = newTurnState();
+    applyEvent(s, ev(1, 1, 'ui', { a2ui: [{ version: '1.0', createSurface: { surfaceId: 'a-1' } }] }));
+    expect(s.ui).toHaveLength(1);
+    applyEvent(s, ev(2, 2, 'turn.reset', { reason: 'lease_expired' }));
+    expect(s.ui).toEqual([]);
+    applyEvent(s, ev(3, 2, 'ui', { a2ui: [{ version: '1.0', createSurface: { surfaceId: 'a-2' } }] }));
+    expect(s.ui).toEqual([{ version: '1.0', createSurface: { surfaceId: 'a-2' } }]);
+  });
+
   it('더 낮은 시도 번호의 이벤트는 순번만 올리고 내용은 버린다', () => {
     const s = newTurnState();
     applyEvent(s, ev(1, 2, 'turn.reset', { reason: 'lease_expired' }));
@@ -59,7 +69,7 @@ describe('클라이언트: 이벤트 적용 규칙', () => {
   it('heartbeat와 모르는 종류는 상태를 바꾸지 않는다', () => {
     const s = newTurnState();
     expect(applyEvent(s, { v: 1, type: 'heartbeat' })).toBe(false);
-    applyEvent(s, ev(1, 1, 'ui', { anything: true }));
+    applyEvent(s, ev(1, 1, 'future.kind', { anything: true }));
     expect(s).toMatchObject({ text: '', done: false, lastSeq: 1 });
   });
 
