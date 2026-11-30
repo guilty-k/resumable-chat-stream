@@ -2,7 +2,7 @@
 
 export type LlmPart =
   | { text: string }
-  | { functionCall: { name: string; args: Record<string, unknown> } }
+  | { functionCall: { name: string; args: Record<string, unknown> }; /** 모델이 도구 호출에 붙인 서명. 대화에 그대로 돌려준다. */ thoughtSignature?: string }
   | { functionResponse: { name: string; response: Record<string, unknown> } };
 
 export interface LlmMessage {
@@ -38,7 +38,7 @@ export type LlmFinishReason = 'stop' | 'max_tokens' | 'blocked';
 
 export type LlmChunk =
   | { type: 'text'; text: string }
-  | { type: 'tool_call'; name: string; args: Record<string, unknown> }
+  | { type: 'tool_call'; name: string; args: Record<string, unknown>; thoughtSignature?: string }
   | { type: 'finish'; reason: LlmFinishReason; usage: { inputTokens: number; outputTokens: number } };
 
 export interface LlmProvider {
